@@ -1,0 +1,110 @@
+# Car Dealership Recommendation System
+
+A Java-based car recommendation engine that ranks vehicles against user preferences using weighted scoring. Built in four phases: recommendation engine, SQL database, JDBC integration, and REST API.
+
+## Requirements
+
+- Java 17+
+- Maven 3.8+
+- PostgreSQL 16+ (for JDBC mode)
+
+## Quick Start
+
+### Run tests
+
+```bash
+mvn test
+```
+
+### CLI demo (Phase 1)
+
+```bash
+mvn exec:java -Dexec.mainClass="com.dealership.Main"
+```
+
+### REST API (Phase 4)
+
+```bash
+mvn spring-boot:run
+```
+
+The API starts on `http://localhost:8080` using in-memory seed data by default.
+
+### POST /api/recommendations
+
+```json
+{
+  "budgetMin": 20000,
+  "budgetMax": 40000,
+  "vehicleTypes": ["SEDAN", "SUV"],
+  "minMpg": 25,
+  "minPassengers": 4,
+  "condition": "EITHER",
+  "preferredDrivetrains": ["FWD", "AWD"],
+  "primaryUseCase": "DAILY_DRIVING"
+}
+```
+
+### GET /api/cars/{id}
+
+Returns details for a single car by ID.
+
+## JDBC Mode
+
+1. Create a PostgreSQL database named `car_dealership`
+2. Run the SQL scripts in order:
+   - `src/main/resources/db/schema.sql`
+   - `src/main/resources/db/seed_makes.sql`
+   - `src/main/resources/db/seed_cars.sql`
+3. Set environment variables and start:
+
+```bash
+set REPOSITORY_TYPE=jdbc
+set DB_URL=jdbc:postgresql://localhost:5432/car_dealership
+set DB_USER=postgres
+set DB_PASSWORD=postgres
+mvn spring-boot:run
+```
+
+## Architecture
+
+```
+UserPreferences → CarFilter (hard filters) → RecommendationScorer (weighted scoring) → Ranked results
+```
+
+Scoring weights (configurable via `ScoringWeights`):
+
+| Criterion | Weight |
+|---|---|
+| Budget fit | 20% |
+| Fuel economy | 15% |
+| Performance | 15% |
+| Drivetrain/transmission | 10% |
+| Use case suitability | 25% |
+| Reliability | 10% |
+| Aftermarket support | 5% |
+
+Reliability score: 0 = least reliable, 100 = most reliable.
+
+## Project Structure
+
+```
+src/main/java/com/dealership/
+├── model/          # Car, enums, CarRecommendation
+├── preference/     # UserPreferences, VehicleUseCase
+├── filter/         # CarFilter (hard constraints)
+├── scoring/        # RecommendationScorer, ScoringWeights
+├── usecase/        # UseCaseScorer (per use-case rules)
+├── repository/     # CarRepository, InMemory, JDBC
+├── service/        # RecommendationEngine
+├── config/         # DatabaseConfig, AppConfig
+├── api/            # REST controller and DTOs
+└── Main.java       # CLI demo
+```
+
+## Phases
+
+1. **Java recommendation engine** — weighted scoring with in-memory data
+2. **SQL database** — normalized schema for makes, models, years, trims, specs, pricing
+3. **JDBC** — `JdbcCarRepository` with HikariCP connection pooling
+4. **REST API** — Spring Boot endpoints for recommendations
