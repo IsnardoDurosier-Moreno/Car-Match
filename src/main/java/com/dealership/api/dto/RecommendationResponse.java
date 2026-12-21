@@ -108,7 +108,7 @@ public class RecommendationResponse {
         public Transmission getTransmission() { return transmission; }
         public int getAftermarketSupport() { return aftermarketSupport; }
 
-        static CarDto from(Car car) {
+        public static CarDto from(Car car) {
             return new CarDto(
                     car.getId(), car.getMake(), car.getModel(), car.getYear(), car.getBodyStyle(),
                     car.getMsrp(), car.getUsedMarketValue(), car.getHorsepower(), car.getMpgCombined(),

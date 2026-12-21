@@ -4,7 +4,7 @@ import com.dealership.model.Car;
 import com.dealership.model.CarRecommendation;
 import com.dealership.model.BodyStyle;
 import com.dealership.model.Drivetrain;
-import com.dealership.model.Transmission;
+//import com.dealership.model.Transmission;
 import com.dealership.model.VehicleCondition;
 import com.dealership.preference.UserPreferences;
 import com.dealership.preference.VehicleUseCase;
@@ -39,13 +39,26 @@ public class Main {
         for (CarRecommendation rec : recommendations) {
             Car car = rec.getCar();
             System.out.printf("#%d  %s %s %s  (%.1f%% match)%n",
-                    rec.getRank(), car.getYear(), car.getMake(), car.getModel(), rec.getMatchPercentage());
+                    rec.getRank(), 
+                    car.getYear(), 
+                    car.getMake(), 
+                    car.getModel(), 
+                    rec.getMatchPercentage());
+
             System.out.printf("    Body: %s | MSRP: $%,.0f | Used: $%,.0f%n",
-                    car.getBodyStyle(), car.getMsrp(), car.getUsedMarketValue());
+                    car.getBodyStyle(), 
+                    car.getMsrp(), 
+                    car.getUsedMarketValue());
+
             System.out.printf("    HP: %d | MPG: %d | Reliability: %d/100%n",
-                    car.getHorsepower(), car.getMpgCombined(), car.getReliabilityScore());
+                    car.getHorsepower(), 
+                    car.getMpgCombined(), 
+                    car.getReliabilityScore());
+                    
             System.out.printf("    Drivetrain: %s | %d-cyl | %s | Aftermarket: %d/100%n%n",
-                    car.getDrivetrain(), car.getEngineCylinders(), car.getTransmission(),
+                    car.getDrivetrain(), 
+                    car.getEngineCylinders(), 
+                    car.getTransmission(),
                     car.getAftermarketSupport());
         }
     }
