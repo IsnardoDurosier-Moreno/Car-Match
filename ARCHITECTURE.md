@@ -1,0 +1,52 @@
+# CarMatch Architecture
+
+## Overview
+
+CarMatch ranks vehicles against a user's requirements and preferences.
+
+```
+UserPreferences
+      │
+      ▼
+CarRepository ──► CarFilter ──────────► RecommendationScorer ──► sort + rank ──► List<CarRecommendation>
+(InMemory | JDBC)  (hard requirements)   (weighted 0–100 score)
+```
+
+`RecommendationEngine` orchestrates this pipeline. It loads all cars, filters, scores, sorts
+descending by score, and assigns ranks.
+
+## Packages (`com.dealership`)
+
+| Package | Responsibility | Depends on Spring? |
+|---|---|---|
+| `model` | `Car` (immutable), enums, `CarRecommendation` | No |
+| `preference` | `UserPreferences` (Builder pattern), `VehicleUseCase` | No |
+| `filter` | `CarFilter`: pass/fail requirements | No |
+| `scoring` | `RecommendationScorer`, `ScoringWeights`: weighted scoring | No |
+| `usecase` | `UseCaseScorer`: per-use-case suitability rules | No |
+| `service` | `RecommendationEngine`: pipeline orchestration | No |
+| `repository` | `CarRepository` interface; `InMemoryCarRepository`, `JdbcCarRepository`, `CarRowMapper` | No |
+| `config` | `DatabaseConfig` (plain Java), `AppConfig` (Spring wiring) | `AppConfig` only |
+| `api` | REST controller, DTOs, exception handler | Yes |
+
+Entry points: `Main` (console demo, no Spring) and `CarDealershipApplication` (Spring Boot).
+
+## Design decisions
+
+1. **Plain-Java core, framework at the edge.** The engine has no Spring dependency, so it can be
+   learned and tested with plain JUnit. Spring only wires objects together and exposes HTTP.
+2. **Repository interface.** `CarRepository` hides where cars come from. The engine works the same
+   with in-memory seed data or PostgreSQL; `REPOSITORY_TYPE` selects the implementation.
+3. **Filter before score.** Cars that fail a requirement are removed before scoring, so they can
+   never rank highly because of unrelated strengths.
+4. **Immutable domain objects.** `Car` and `UserPreferences` have `final` fields and defensive set
+   copies, so they cannot change during a recommendation run.
+5. **Normalized schema.** makes → models → model_years → trims, with `car_specs` and `pricing` 1:1
+   on trims. See `src/main/resources/db/schema.sql`.
+
+## Open questions
+
+- Is a `Car` a catalogue entry (make/model/year/trim) or an inventory listing (a specific vehicle
+  with mileage, price, new/used condition)? This determines how "condition" and price should work.
+- Which preferences are mandatory requirements, and which are weighted preferences? (Stage 1)
+- Should hard filters move into SQL `WHERE` clauses for scalability? (Stage 3)

@@ -1,0 +1,71 @@
+# CarMatch Progress
+
+## Current status
+
+- **Stage:** 0 (Setup), in progress
+- **Branch:** `stage-0-setup`
+
+## Decisions
+
+| Date | Decision |
+|---|---|
+| 2026-12-21 | Keep the existing code; study and rework it layer by layer instead of rebuilding. |
+| 2026-12-21 | This repository (`Car-Dealership`) is canonical. `d:\Coding\CarMatch` is an older flattened copy with unresolved merge-conflict markers in 22 files; left untouched for now. |
+| 2026-12-21 | Database remains PostgreSQL. |
+
+## Stage 0 checklist
+
+- [x] Install Temurin JDK 17 (17.0.21.1) and set `JAVA_HOME` (user)
+- [x] Install Maven 3.10.3 to `%USERPROFILE%\tools\apache-maven-3.10.3` (SHA-512 verified) and add it to user PATH
+- [x] Run `mvn test` and record the baseline below
+- [x] Commit pending edits (`CarDto.from` made public, unused imports commented out, `Main` reformatted)
+- [x] Create ROADMAP.md, PROGRESS.md, ARCHITECTURE.md
+
+## Test baseline
+
+Run 2026-12-23 on JDK 17.0.21.1 / Maven 3.10.3. **19 tests: 17 pass, 1 failure, 1 error.**
+All main and test sources compile.
+
+| Test class | Result |
+|---|---|
+| `RecommendationControllerTest` | 2/2 pass |
+| `RecommendationScorerTest` | 2/2 pass |
+| `RecommendationEngineTest` | 5/5 pass |
+| `CarFilterTest` | 8/9 pass. **`usesUsedPriceForUsedCondition` fails** (expected `true`, got `false`). Pre-existing bug, see issue #8. Diagnosis is the first Stage 1 exercise. |
+| `JdbcCarRepositoryTest` | Error: no Docker environment (expected; see issue #16) |
+
+## Known issues (from the initial audit)
+
+Numbers are referenced in later work. Check off when resolved.
+
+### Recommendation engine
+- [ ] 1. No user importance weights; `ScoringWeights.defaults()` is fixed.
+- [ ] 2. No explanations; sub-scores are computed then discarded in `RecommendationScorer.score`.
+- [ ] 3. Requirements and preferences conflated: `preferredDrivetrains`/`preferredTransmissions` are hard filters in `CarFilter`, so the scorer's mismatch branch (30) and the over-budget branch are unreachable.
+- [ ] 4. Neutral defaults (70 performance, 75 drivetrain) inflate the match percentage when the user states no preference.
+- [ ] 5. Reliability counted twice (own 10% weight and inside `DAILY_DRIVING` use-case score).
+- [ ] 6. Budget "sweet spot" (70–90% of max) penalizes cheaper cars; undocumented.
+- [ ] 7. `getEffectivePrice` duplicated in `CarFilter` and `RecommendationScorer`.
+- [ ] 8. New/used decided by hardcoded `year >= 2024` in `Car.isNewModelYear`; unclear whether `Car` is a catalogue entry or an inventory listing.
+
+### Database
+- [ ] 9. `schema.sql` not rerunnable (`CREATE INDEX` without `IF NOT EXISTS`); `trims` lacks `UNIQUE(model_year_id, trim_name)`, so re-seeding duplicates cars.
+- [ ] 10. `CHECK (year <= 2026)` rejects 2027 model years.
+- [ ] 11. Enum columns (`body_style`, `drivetrain`, `transmission`) are free text; bad values throw `IllegalArgumentException` from `CarRowMapper`.
+- [ ] 12. Towing uses `cargo_capacity_lbs`; Tesla "mpg" is MPGe (mixed units).
+- [ ] 13. Two data sources (44 cars in `CarSeedData`, 10 in `seed_cars.sql`) with different ID formats; JDBC `findById("c001")` causes `NumberFormatException` (HTTP 500).
+
+### API, config, tests
+- [ ] 14. `budgetMin > budgetMax` not validated; builder `IllegalStateException` returns 500 instead of 400.
+- [ ] 15. `AppConfig` duplicates `DatabaseConfig`; its Hikari pool is not a Spring bean and is never closed.
+- [ ] 16. Scorer tests only check relative ordering; `UseCaseScorer` untested; JDBC test requires Docker.
+
+## Log
+
+### 2026-12-21
+- Completed read-only codebase audit.
+- Created branch `stage-0-setup`; committed pending edits.
+- Created ROADMAP.md, PROGRESS.md, ARCHITECTURE.md.
+
+### 2026-12-23
+- Installed Temurin JDK 17 and Maven 3.10.3; recorded the `mvn test` baseline.

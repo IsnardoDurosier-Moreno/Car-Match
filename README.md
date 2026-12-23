@@ -16,6 +16,10 @@ A Java-based car recommendation engine that ranks vehicles against user preferen
 mvn test
 ```
 
+`JdbcCarRepositoryTest` uses Testcontainers and needs Docker running. Without Docker, that test fails and the rest of the suite still runs.
+
+See also [ROADMAP.md](ROADMAP.md), [PROGRESS.md](PROGRESS.md), and [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ### CLI demo (Phase 1)
 
 ```bash
