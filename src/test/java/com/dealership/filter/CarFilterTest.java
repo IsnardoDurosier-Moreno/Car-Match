@@ -23,7 +23,7 @@ class CarFilterTest {
 
     @BeforeEach
     void setUp() {
-        filter = new CarFilter();
+        filter = new CarFilter(2026); // fixed "today" so results don't drift with the real date
         testCar = new Car(
                 "test-1", "Honda", "Civic", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
@@ -33,6 +33,7 @@ class CarFilterTest {
 
     @Test
     void passesWhenAllCriteriaMet() {
+        CarFilter filterIn2024 = new CarFilter(2024); // in 2024, a 2024 Civic is new
         UserPreferences prefs = UserPreferences.builder()
                 .budgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
@@ -41,7 +42,7 @@ class CarFilterTest {
                 .minPassengers(4)
                 .build();
 
-        assertTrue(filter.passes(testCar, prefs));
+        assertTrue(filterIn2024.passes(testCar, prefs));
     }
 
     @Test

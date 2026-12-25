@@ -5,8 +5,21 @@ import com.dealership.model.VehicleCondition;
 import com.dealership.preference.UserPreferences;
 
 import java.math.BigDecimal;
+import java.time.Year;
 
 public class CarFilter {
+
+    private final int currentYear;
+
+    /** Production use: evaluates cars against the real current year. */
+    public CarFilter() {
+        this(Year.now().getValue());
+    }
+
+    /** Tests (or callers) can fix the year so results don't change over time. */
+    public CarFilter(int currentYear) {
+        this.currentYear = currentYear;
+    }
 
     public boolean passes(Car car, UserPreferences prefs) {
         return passesBudget(car, prefs)
@@ -20,20 +33,15 @@ public class CarFilter {
     }
 
     private boolean passesBudget(Car car, UserPreferences prefs) {
-        BigDecimal price = getEffectivePrice(car, prefs.getCondition());
+        BigDecimal price = getEffectivePrice(car);
         return price.compareTo(prefs.getBudgetMin()) >= 0
                 && price.compareTo(prefs.getBudgetMax()) <= 0;
     }
 
-    private BigDecimal getEffectivePrice(Car car, VehicleCondition condition) {
-        if (condition == VehicleCondition.NEW) {
-            return car.getMsrp();
-        }
-        if (condition == VehicleCondition.USED) {
-            return car.getUsedMarketValue();
-        }
-        // EITHER: use the lower price so more cars qualify
-        return car.getUsedMarketValue().min(car.getMsrp());
+    // Price follows what the car actually is, not what the user asked for:
+    // a new car can't be bought at its used value.
+    private BigDecimal getEffectivePrice(Car car) {
+        return car.isNewModelYear(currentYear) ? car.getMsrp() : car.getUsedMarketValue();
     }
 
     private boolean passesBodyStyle(Car car, UserPreferences prefs) {
@@ -84,8 +92,8 @@ public class CarFilter {
             return true;
         }
         if (condition == VehicleCondition.NEW) {
-            return car.isNewModelYear();
+            return car.isNewModelYear(currentYear);
         }
-        return !car.isNewModelYear();
+        return !car.isNewModelYear(currentYear);
     }
 }

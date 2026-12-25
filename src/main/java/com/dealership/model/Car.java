@@ -139,8 +139,12 @@ public class Car {
         return seatingCapacity;
     }
 
-    public boolean isNewModelYear() {
-        return year >= 2024;
+    /**
+     * Proxy rule: a car is treated as new if its model year is less than one year old.
+     * We have no sale/mileage history, so age stands in for real condition.
+     */
+    public boolean isNewModelYear(int currentYear) {
+        return currentYear - year < 1;
     }
 
     @Override

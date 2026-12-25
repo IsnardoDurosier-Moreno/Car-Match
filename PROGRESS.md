@@ -69,3 +69,14 @@ Numbers are referenced in later work. Check off when resolved.
 
 ### 2026-12-23
 - Installed Temurin JDK 17 and Maven 3.10.3; recorded the `mvn test` baseline.
+
+### 2026-12-25 (Stage 1, branch `stage-1-engine`)
+- Diagnosed `usesUsedPriceForUsedCondition`: `Car.isNewModelYear()` used a hardcoded `year >= 2024` cutoff.
+- New rule (proxy, no sale history available): a car is new when `currentYear - modelYear < 1`.
+  `isNewModelYear(int currentYear)`; `CarFilter` receives the year via constructor (`Year.now()` by default).
+- `CarFilter.getEffectivePrice` now uses the car's actual condition (MSRP if new, used value otherwise),
+  not the user's requested condition.
+- `CarFilterTest` pins the year (2026; 2024 for the NEW test) so results don't depend on the calendar.
+- `mvn test`: 18/19 pass; only `JdbcCarRepositoryTest` errors (no Docker).
+- Issue #8 partly resolved (hardcoded cutoff removed; catalogue-vs-listing question still open).
+- Known gap: `RecommendationScorer.getEffectivePrice` still uses the old rule (issue #7, next task).
