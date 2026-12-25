@@ -45,7 +45,7 @@ Numbers are referenced in later work. Check off when resolved.
 - [ ] 4. Neutral defaults (70 performance, 75 drivetrain) inflate the match percentage when the user states no preference.
 - [ ] 5. Reliability counted twice (own 10% weight and inside `DAILY_DRIVING` use-case score).
 - [ ] 6. Budget "sweet spot" (70–90% of max) penalizes cheaper cars; undocumented.
-- [ ] 7. `getEffectivePrice` duplicated in `CarFilter` and `RecommendationScorer`.
+- [x] 7. `getEffectivePrice` duplicated in `CarFilter` and `RecommendationScorer`.
 - [ ] 8. New/used decided by hardcoded `year >= 2024` in `Car.isNewModelYear`; unclear whether `Car` is a catalogue entry or an inventory listing.
 
 ### Database
@@ -80,3 +80,9 @@ Numbers are referenced in later work. Check off when resolved.
 - `mvn test`: 18/19 pass; only `JdbcCarRepositoryTest` errors (no Docker).
 - Issue #8 partly resolved (hardcoded cutoff removed; catalogue-vs-listing question still open).
 - Known gap: `RecommendationScorer.getEffectivePrice` still uses the old rule (issue #7, next task).
+- Added `CarFilterTest` boundary tests (2025 car is used in 2026; 2026 car is new); added ROADMAP Stage 5 (vehicle data import).
+- Issue #7 resolved: price rule lives only in `Car.getEffectivePrice(int currentYear)`; `CarFilter` and
+  `RecommendationScorer` both call it. Scorer takes `currentYear` via constructor (`Year.now()` by default).
+  New `CarTest`; `RecommendationScorerTest` pins the year. `mvn test`: 22/23 pass (only the Docker test errors).
+- Noted trade-off: filter and scorer each hold their own `currentYear`; they could disagree if constructed with
+  different years. Acceptable for now (both default to `Year.now()`).

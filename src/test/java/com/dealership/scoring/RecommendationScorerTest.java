@@ -20,7 +20,7 @@ class RecommendationScorerTest {
 
     @BeforeEach
     void setUp() {
-        scorer = new RecommendationScorer();
+        scorer = new RecommendationScorer(2026); // fixed "today" so prices don't drift with the real date
     }
 
     @Test

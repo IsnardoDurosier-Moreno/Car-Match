@@ -147,6 +147,14 @@ public class Car {
         return currentYear - year < 1;
     }
 
+    /**
+     * The single price rule: price follows what the car actually is, not what the
+     * user asked for. A new car can't be bought at its used value.
+     */
+    public BigDecimal getEffectivePrice(int currentYear) {
+        return isNewModelYear(currentYear) ? msrp : usedMarketValue;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) {

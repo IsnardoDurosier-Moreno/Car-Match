@@ -33,15 +33,9 @@ public class CarFilter {
     }
 
     private boolean passesBudget(Car car, UserPreferences prefs) {
-        BigDecimal price = getEffectivePrice(car);
+        BigDecimal price = car.getEffectivePrice(currentYear);
         return price.compareTo(prefs.getBudgetMin()) >= 0
                 && price.compareTo(prefs.getBudgetMax()) <= 0;
-    }
-
-    // Price follows what the car actually is, not what the user asked for:
-    // a new car can't be bought at its used value.
-    private BigDecimal getEffectivePrice(Car car) {
-        return car.isNewModelYear(currentYear) ? car.getMsrp() : car.getUsedMarketValue();
     }
 
     private boolean passesBodyStyle(Car car, UserPreferences prefs) {

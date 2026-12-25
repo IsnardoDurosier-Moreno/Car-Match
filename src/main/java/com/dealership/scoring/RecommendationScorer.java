@@ -1,27 +1,38 @@
 package com.dealership.scoring;
 
 import com.dealership.model.Car;
-import com.dealership.model.VehicleCondition;
 import com.dealership.preference.UserPreferences;
 import com.dealership.preference.VehicleUseCase;
 import com.dealership.usecase.UseCaseScorer;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.Set;
+import java.time.Year;
 
 public class RecommendationScorer {
 
     private final ScoringWeights weights;
     private final UseCaseScorer useCaseScorer;
+    private final int currentYear;
 
+    /** Production use: default weights, real current year. */
     public RecommendationScorer() {
-        this(ScoringWeights.defaults(), new UseCaseScorer());
+        this(Year.now().getValue());
+    }
+
+    /** Tests can fix the year so prices (new vs used) don't change over time. */
+    public RecommendationScorer(int currentYear) {
+        this(ScoringWeights.defaults(), new UseCaseScorer(), currentYear);
     }
 
     public RecommendationScorer(ScoringWeights weights, UseCaseScorer useCaseScorer) {
+        this(weights, useCaseScorer, Year.now().getValue());
+    }
+
+    public RecommendationScorer(ScoringWeights weights, UseCaseScorer useCaseScorer, int currentYear) {
         this.weights = weights;
         this.useCaseScorer = useCaseScorer;
+        this.currentYear = currentYear;
     }
 
     public double score(Car car, UserPreferences prefs) {
@@ -48,7 +59,7 @@ public class RecommendationScorer {
     }
 
     private double scoreBudgetFit(Car car, UserPreferences prefs) {
-        BigDecimal price = getEffectivePrice(car, prefs.getCondition());
+        BigDecimal price = car.getEffectivePrice(currentYear);
         BigDecimal max = prefs.getBudgetMax();
         BigDecimal min = prefs.getBudgetMin();
 
@@ -147,16 +158,6 @@ public class RecommendationScorer {
             return Math.min(100, base * 1.15);
         }
         return base;
-    }
-
-    private BigDecimal getEffectivePrice(Car car, VehicleCondition condition) {
-        if (condition == VehicleCondition.NEW) {
-            return car.getMsrp();
-        }
-        if (condition == VehicleCondition.USED) {
-            return car.getUsedMarketValue();
-        }
-        return car.getUsedMarketValue().min(car.getMsrp());
     }
 
     private double scaleMpg(int mpg, int min, int max) {
