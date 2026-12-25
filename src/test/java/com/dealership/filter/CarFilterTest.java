@@ -146,4 +146,46 @@ class CarFilterTest {
 
         assertFalse(filter.passes(oldCar, prefs));
     }
+
+    // Boundary tests for the new/used rule (filter is fixed at 2026).
+    // The budget covers both MSRP (24,500) and used value (22,000),
+    // so the condition check is the only thing that can decide the result.
+
+    @Test
+    void treatsOneYearOldCarAsUsed() {
+        Car car2025 = new Car(
+                "t-2025", "Honda", "Civic", 2025, BodyStyle.SEDAN,
+                BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
+                158, 32, 42, 88, Drivetrain.FWD, 4, Transmission.CVT,
+                72, false, 500, 5);
+
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMin(BigDecimal.valueOf(20000))
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .condition(VehicleCondition.USED)
+                .build();
+
+        // 2026 - 2025 = 1, and 1 < 1 is false, so the car is not new -> used
+        assertTrue(filter.passes(car2025, prefs));
+    }
+
+    @Test
+    void rejectsCurrentModelYearWhenUsedRequested() {
+        Car car2026 = new Car(
+                "t-2026", "Honda", "Civic", 2026, BodyStyle.SEDAN,
+                BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
+                158, 32, 42, 88, Drivetrain.FWD, 4, Transmission.CVT,
+                72, false, 500, 5);
+
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMin(BigDecimal.valueOf(20000))
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .condition(VehicleCondition.USED)
+                .build();
+
+        // 2026 - 2026 = 0, and 0 < 1 is true, so the car is new -> rejected for USED
+        assertFalse(filter.passes(car2026, prefs));
+    }
 }
