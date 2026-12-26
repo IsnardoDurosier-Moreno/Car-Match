@@ -23,7 +23,7 @@ class CarFilterTest {
 
     @BeforeEach
     void setUp() {
-        filter = new CarFilter();
+        filter = new CarFilter(2026); // fixed "today" so results don't drift with the real date
         testCar = new Car(
                 "test-1", "Honda", "Civic", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
@@ -33,6 +33,7 @@ class CarFilterTest {
 
     @Test
     void passesWhenAllCriteriaMet() {
+        CarFilter filterIn2024 = new CarFilter(2024); // in 2024, a 2024 Civic is new
         UserPreferences prefs = UserPreferences.builder()
                 .budgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
@@ -41,7 +42,7 @@ class CarFilterTest {
                 .minPassengers(4)
                 .build();
 
-        assertTrue(filter.passes(testCar, prefs));
+        assertTrue(filterIn2024.passes(testCar, prefs));
     }
 
     @Test
@@ -117,7 +118,20 @@ class CarFilterTest {
     }
 
     @Test
-    void rejectsWrongDrivetrain() {
+    void rejectsWrongRequiredDrivetrain() {
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMin(BigDecimal.valueOf(20000))
+                .budgetMax(BigDecimal.valueOf(30000))
+                .requiredDrivetrains(Set.of(Drivetrain.AWD))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
+        assertFalse(filter.passes(testCar, prefs));
+    }
+
+    @Test
+    void keepsCarWhenPreferredDrivetrainDoesNotMatch() {
+        // FWD car, user *prefers* AWD: a preference must not remove the car
         UserPreferences prefs = UserPreferences.builder()
                 .budgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
@@ -125,7 +139,32 @@ class CarFilterTest {
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .build();
 
+        assertTrue(filter.passes(testCar, prefs));
+    }
+
+    @Test
+    void rejectsWrongRequiredTransmission() {
+        // CVT car, user *requires* a manual
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMin(BigDecimal.valueOf(20000))
+                .budgetMax(BigDecimal.valueOf(30000))
+                .requiredTransmissions(Set.of(Transmission.MANUAL))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
         assertFalse(filter.passes(testCar, prefs));
+    }
+
+    @Test
+    void keepsCarPricedBelowBudgetMin() {
+        // Used price 22,000 is below the 23,000 minimum: still affordable, so it stays
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMin(BigDecimal.valueOf(23000))
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
+        assertTrue(filter.passes(testCar, prefs));
     }
 
     @Test
@@ -144,5 +183,47 @@ class CarFilterTest {
                 .build();
 
         assertFalse(filter.passes(oldCar, prefs));
+    }
+
+    // Boundary tests for the new/used rule (filter is fixed at 2026).
+    // The budget covers both MSRP (24,500) and used value (22,000),
+    // so the condition check is the only thing that can decide the result.
+
+    @Test
+    void treatsOneYearOldCarAsUsed() {
+        Car car2025 = new Car(
+                "t-2025", "Honda", "Civic", 2025, BodyStyle.SEDAN,
+                BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
+                158, 32, 42, 88, Drivetrain.FWD, 4, Transmission.CVT,
+                72, false, 500, 5);
+
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMin(BigDecimal.valueOf(20000))
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .condition(VehicleCondition.USED)
+                .build();
+
+        // 2026 - 2025 = 1, and 1 < 1 is false, so the car is not new -> used
+        assertTrue(filter.passes(car2025, prefs));
+    }
+
+    @Test
+    void rejectsCurrentModelYearWhenUsedRequested() {
+        Car car2026 = new Car(
+                "t-2026", "Honda", "Civic", 2026, BodyStyle.SEDAN,
+                BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
+                158, 32, 42, 88, Drivetrain.FWD, 4, Transmission.CVT,
+                72, false, 500, 5);
+
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMin(BigDecimal.valueOf(20000))
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .condition(VehicleCondition.USED)
+                .build();
+
+        // 2026 - 2026 = 0, and 0 < 1 is true, so the car is new -> rejected for USED
+        assertFalse(filter.passes(car2026, prefs));
     }
 }

@@ -10,10 +10,22 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
+/**
+ * What the user wants. Each criterion has exactly one job:
+ * <ul>
+ *   <li><b>Requirements</b> (pass/fail, enforced by CarFilter): budgetMax, vehicleTypes,
+ *       minPassengers, condition, requiredDrivetrains, requiredTransmissions,
+ *       minMpg, minHorsepower, maxHorsepower.</li>
+ *   <li><b>Preferences</b> (affect ranking only, used by RecommendationScorer): budgetMin,
+ *       preferredDrivetrains, preferredTransmissions, primaryUseCase, secondaryUseCases.</li>
+ * </ul>
+ */
 public class UserPreferences {
 
     private final BigDecimal budgetMin;
     private final BigDecimal budgetMax;
+    private final Set<Drivetrain> requiredDrivetrains;
+    private final Set<Transmission> requiredTransmissions;
     private final Set<BodyStyle> vehicleTypes;
     private final Integer minHorsepower;
     private final Integer maxHorsepower;
@@ -28,6 +40,12 @@ public class UserPreferences {
     private UserPreferences(Builder builder) {
         this.budgetMin = builder.budgetMin;
         this.budgetMax = builder.budgetMax;
+        this.requiredDrivetrains = builder.requiredDrivetrains == null
+                ? Collections.emptySet()
+                : Collections.unmodifiableSet(new HashSet<>(builder.requiredDrivetrains));
+        this.requiredTransmissions = builder.requiredTransmissions == null
+                ? Collections.emptySet()
+                : Collections.unmodifiableSet(new HashSet<>(builder.requiredTransmissions));
         this.vehicleTypes = builder.vehicleTypes == null
                 ? Collections.emptySet()
                 : Collections.unmodifiableSet(new HashSet<>(builder.vehicleTypes));
@@ -80,6 +98,14 @@ public class UserPreferences {
         return condition;
     }
 
+    public Set<Drivetrain> getRequiredDrivetrains() {
+        return requiredDrivetrains;
+    }
+
+    public Set<Transmission> getRequiredTransmissions() {
+        return requiredTransmissions;
+    }
+
     public Set<Drivetrain> getPreferredDrivetrains() {
         return preferredDrivetrains;
     }
@@ -103,6 +129,8 @@ public class UserPreferences {
     public static class Builder {
         private BigDecimal budgetMin;
         private BigDecimal budgetMax;
+        private Set<Drivetrain> requiredDrivetrains;
+        private Set<Transmission> requiredTransmissions;
         private Set<BodyStyle> vehicleTypes;
         private Integer minHorsepower;
         private Integer maxHorsepower;
@@ -121,6 +149,16 @@ public class UserPreferences {
 
         public Builder budgetMax(BigDecimal budgetMax) {
             this.budgetMax = budgetMax;
+            return this;
+        }
+
+        public Builder requiredDrivetrains(Set<Drivetrain> requiredDrivetrains) {
+            this.requiredDrivetrains = requiredDrivetrains;
+            return this;
+        }
+
+        public Builder requiredTransmissions(Set<Transmission> requiredTransmissions) {
+            this.requiredTransmissions = requiredTransmissions;
             return this;
         }
 

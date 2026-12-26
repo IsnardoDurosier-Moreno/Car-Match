@@ -5,8 +5,21 @@ import com.dealership.model.VehicleCondition;
 import com.dealership.preference.UserPreferences;
 
 import java.math.BigDecimal;
+import java.time.Year;
 
 public class CarFilter {
+
+    private final int currentYear;
+
+    /** Production use: evaluates cars against the real current year. */
+    public CarFilter() {
+        this(Year.now().getValue());
+    }
+
+    /** Tests (or callers) can fix the year so results don't change over time. */
+    public CarFilter(int currentYear) {
+        this.currentYear = currentYear;
+    }
 
     public boolean passes(Car car, UserPreferences prefs) {
         return passesBudget(car, prefs)
@@ -19,21 +32,11 @@ public class CarFilter {
                 && passesCondition(car, prefs);
     }
 
+    // Only the maximum is a requirement. budgetMin is a preference handled by the scorer:
+    // a car cheaper than the user's minimum is still affordable, just ranked lower.
     private boolean passesBudget(Car car, UserPreferences prefs) {
-        BigDecimal price = getEffectivePrice(car, prefs.getCondition());
-        return price.compareTo(prefs.getBudgetMin()) >= 0
-                && price.compareTo(prefs.getBudgetMax()) <= 0;
-    }
-
-    private BigDecimal getEffectivePrice(Car car, VehicleCondition condition) {
-        if (condition == VehicleCondition.NEW) {
-            return car.getMsrp();
-        }
-        if (condition == VehicleCondition.USED) {
-            return car.getUsedMarketValue();
-        }
-        // EITHER: use the lower price so more cars qualify
-        return car.getUsedMarketValue().min(car.getMsrp());
+        BigDecimal price = car.getEffectivePrice(currentYear);
+        return price.compareTo(prefs.getBudgetMax()) <= 0;
     }
 
     private boolean passesBodyStyle(Car car, UserPreferences prefs) {
@@ -64,18 +67,19 @@ public class CarFilter {
         return true;
     }
 
+    // Only *required* drivetrains/transmissions filter. Preferred ones are scored, not filtered.
     private boolean passesDrivetrain(Car car, UserPreferences prefs) {
-        if (prefs.getPreferredDrivetrains().isEmpty()) {
+        if (prefs.getRequiredDrivetrains().isEmpty()) {
             return true;
         }
-        return prefs.getPreferredDrivetrains().contains(car.getDrivetrain());
+        return prefs.getRequiredDrivetrains().contains(car.getDrivetrain());
     }
 
     private boolean passesTransmission(Car car, UserPreferences prefs) {
-        if (prefs.getPreferredTransmissions().isEmpty()) {
+        if (prefs.getRequiredTransmissions().isEmpty()) {
             return true;
         }
-        return prefs.getPreferredTransmissions().contains(car.getTransmission());
+        return prefs.getRequiredTransmissions().contains(car.getTransmission());
     }
 
     private boolean passesCondition(Car car, UserPreferences prefs) {
@@ -84,8 +88,8 @@ public class CarFilter {
             return true;
         }
         if (condition == VehicleCondition.NEW) {
-            return car.isNewModelYear();
+            return car.isNewModelYear(currentYear);
         }
-        return !car.isNewModelYear();
+        return !car.isNewModelYear(currentYear);
     }
 }

@@ -1,27 +1,38 @@
 package com.dealership.scoring;
 
 import com.dealership.model.Car;
-import com.dealership.model.VehicleCondition;
 import com.dealership.preference.UserPreferences;
 import com.dealership.preference.VehicleUseCase;
 import com.dealership.usecase.UseCaseScorer;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.Set;
+import java.time.Year;
 
 public class RecommendationScorer {
 
     private final ScoringWeights weights;
     private final UseCaseScorer useCaseScorer;
+    private final int currentYear;
 
+    /** Production use: default weights, real current year. */
     public RecommendationScorer() {
-        this(ScoringWeights.defaults(), new UseCaseScorer());
+        this(Year.now().getValue());
+    }
+
+    /** Tests can fix the year so prices (new vs used) don't change over time. */
+    public RecommendationScorer(int currentYear) {
+        this(ScoringWeights.defaults(), new UseCaseScorer(), currentYear);
     }
 
     public RecommendationScorer(ScoringWeights weights, UseCaseScorer useCaseScorer) {
+        this(weights, useCaseScorer, Year.now().getValue());
+    }
+
+    public RecommendationScorer(ScoringWeights weights, UseCaseScorer useCaseScorer, int currentYear) {
         this.weights = weights;
         this.useCaseScorer = useCaseScorer;
+        this.currentYear = currentYear;
     }
 
     public double score(Car car, UserPreferences prefs) {
@@ -47,35 +58,29 @@ public class RecommendationScorer {
                 .doubleValue();
     }
 
+    /**
+     * Budget fit, using the user's own range:
+     * <ul>
+     *   <li>price within [budgetMin, budgetMax] -> 100 (exactly what the user asked for)</li>
+     *   <li>price below budgetMin -> proportional: 100 * price / budgetMin
+     *       (e.g. min $20,000, price $15,000 -> 75)</li>
+     *   <li>price above budgetMax -> 0 (normally unreachable: CarFilter removes these;
+     *       kept so the scorer is safe when called on its own)</li>
+     * </ul>
+     */
     private double scoreBudgetFit(Car car, UserPreferences prefs) {
-        BigDecimal price = getEffectivePrice(car, prefs.getCondition());
+        BigDecimal price = car.getEffectivePrice(currentYear);
         BigDecimal max = prefs.getBudgetMax();
         BigDecimal min = prefs.getBudgetMin();
 
-        if (max.compareTo(BigDecimal.ZERO) <= 0) {
-            return 50;
-        }
-
-        double ratio = price.doubleValue() / max.doubleValue();
-        double sweetSpotLow = 0.70;
-        double sweetSpotHigh = 0.90;
-
-        if (ratio >= sweetSpotLow && ratio <= sweetSpotHigh) {
-            return 100;
-        }
-        if (ratio < sweetSpotLow) {
-            return clamp(ratio / sweetSpotLow * 100);
-        }
-        if (ratio <= 1.0) {
-            return clamp(100 - (ratio - sweetSpotHigh) / (1.0 - sweetSpotHigh) * 30);
-        }
-
-        BigDecimal range = max.subtract(min);
-        if (range.compareTo(BigDecimal.ZERO) <= 0) {
+        if (price.compareTo(max) > 0) {
             return 0;
         }
-        BigDecimal over = price.subtract(max);
-        return clamp(100 - over.divide(range, 4, RoundingMode.HALF_UP).doubleValue() * 100);
+        if (price.compareTo(min) >= 0) {
+            return 100;
+        }
+        // Here price < min, so min > 0 and the division is safe.
+        return clamp(price.doubleValue() / min.doubleValue() * 100);
     }
 
     private double scoreFuelEconomy(Car car, UserPreferences prefs) {
@@ -147,16 +152,6 @@ public class RecommendationScorer {
             return Math.min(100, base * 1.15);
         }
         return base;
-    }
-
-    private BigDecimal getEffectivePrice(Car car, VehicleCondition condition) {
-        if (condition == VehicleCondition.NEW) {
-            return car.getMsrp();
-        }
-        if (condition == VehicleCondition.USED) {
-            return car.getUsedMarketValue();
-        }
-        return car.getUsedMarketValue().min(car.getMsrp());
     }
 
     private double scaleMpg(int mpg, int min, int max) {

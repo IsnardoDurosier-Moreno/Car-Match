@@ -41,11 +41,11 @@ Numbers are referenced in later work. Check off when resolved.
 ### Recommendation engine
 - [ ] 1. No user importance weights; `ScoringWeights.defaults()` is fixed.
 - [ ] 2. No explanations; sub-scores are computed then discarded in `RecommendationScorer.score`.
-- [ ] 3. Requirements and preferences conflated: `preferredDrivetrains`/`preferredTransmissions` are hard filters in `CarFilter`, so the scorer's mismatch branch (30) and the over-budget branch are unreachable.
+- [x] 3. Requirements and preferences conflated: `preferredDrivetrains`/`preferredTransmissions` are hard filters in `CarFilter`, so the scorer's mismatch branch (30) and the over-budget branch are unreachable.
 - [ ] 4. Neutral defaults (70 performance, 75 drivetrain) inflate the match percentage when the user states no preference.
 - [ ] 5. Reliability counted twice (own 10% weight and inside `DAILY_DRIVING` use-case score).
-- [ ] 6. Budget "sweet spot" (70–90% of max) penalizes cheaper cars; undocumented.
-- [ ] 7. `getEffectivePrice` duplicated in `CarFilter` and `RecommendationScorer`.
+- [x] 6. Budget "sweet spot" (70–90% of max) penalizes cheaper cars; undocumented. (Replaced by a range-based rule in issue #3.)
+- [x] 7. `getEffectivePrice` duplicated in `CarFilter` and `RecommendationScorer`.
 - [ ] 8. New/used decided by hardcoded `year >= 2024` in `Car.isNewModelYear`; unclear whether `Car` is a catalogue entry or an inventory listing.
 
 ### Database
@@ -69,3 +69,32 @@ Numbers are referenced in later work. Check off when resolved.
 
 ### 2026-12-23
 - Installed Temurin JDK 17 and Maven 3.10.3; recorded the `mvn test` baseline.
+
+### 2026-12-25 (Stage 1, branch `stage-1-engine`)
+- Diagnosed `usesUsedPriceForUsedCondition`: `Car.isNewModelYear()` used a hardcoded `year >= 2024` cutoff.
+- New rule (proxy, no sale history available): a car is new when `currentYear - modelYear < 1`.
+  `isNewModelYear(int currentYear)`; `CarFilter` receives the year via constructor (`Year.now()` by default).
+- `CarFilter.getEffectivePrice` now uses the car's actual condition (MSRP if new, used value otherwise),
+  not the user's requested condition.
+- `CarFilterTest` pins the year (2026; 2024 for the NEW test) so results don't depend on the calendar.
+- `mvn test`: 18/19 pass; only `JdbcCarRepositoryTest` errors (no Docker).
+- Issue #8 partly resolved (hardcoded cutoff removed; catalogue-vs-listing question still open).
+- Known gap: `RecommendationScorer.getEffectivePrice` still uses the old rule (issue #7, next task).
+- Added `CarFilterTest` boundary tests (2025 car is used in 2026; 2026 car is new); added ROADMAP Stage 5 (vehicle data import).
+- Issue #7 resolved: price rule lives only in `Car.getEffectivePrice(int currentYear)`; `CarFilter` and
+  `RecommendationScorer` both call it. Scorer takes `currentYear` via constructor (`Year.now()` by default).
+  New `CarTest`; `RecommendationScorerTest` pins the year. `mvn test`: 22/23 pass (only the Docker test errors).
+- Noted trade-off: filter and scorer each hold their own `currentYear`; they could disagree if constructed with
+  different years. Acceptable for now (both default to `Year.now()`).
+- Issue #3 resolved (option A, separate fields):
+  - Requirements (filtered): budgetMax, vehicleTypes, minPassengers, condition, `requiredDrivetrains`,
+    `requiredTransmissions`, minMpg, min/max horsepower.
+  - Preferences (scored only): budgetMin, `preferredDrivetrains`, `preferredTransmissions`, use cases.
+  - Budget fit is now range-based: 100 inside [min, max], `100 * price / min` below min (resolves #6).
+  - New tests: required vs preferred drivetrain/transmission, below-min car kept, and exact-value scorer
+    tests (+7.0 for preferred drivetrain, −5.0 for a car 25% under budget min).
+  - `mvn test`: 27/28 pass (only the Docker test errors).
+- Open: min MPG and min/max horsepower stay requirements for now; their partial-credit branches in the
+  scorer are still unreachable. Decide with issue #1 (importance weights).
+- Open: the API (`RecommendationRequest`) does not expose `requiredDrivetrains`/`requiredTransmissions`
+  yet; deferred to Stage 6 so the Spring layer stays untouched.

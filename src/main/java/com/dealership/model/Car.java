@@ -139,8 +139,20 @@ public class Car {
         return seatingCapacity;
     }
 
-    public boolean isNewModelYear() {
-        return year >= 2024;
+    /**
+     * Proxy rule: a car is treated as new if its model year is less than one year old.
+     * We have no sale/mileage history, so age stands in for real condition.
+     */
+    public boolean isNewModelYear(int currentYear) {
+        return currentYear - year < 1;
+    }
+
+    /**
+     * The single price rule: price follows what the car actually is, not what the
+     * user asked for. A new car can't be bought at its used value.
+     */
+    public BigDecimal getEffectivePrice(int currentYear) {
+        return isNewModelYear(currentYear) ? msrp : usedMarketValue;
     }
 
     @Override
