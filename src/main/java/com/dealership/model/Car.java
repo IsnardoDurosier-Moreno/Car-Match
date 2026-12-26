@@ -3,11 +3,18 @@ package com.dealership.model;
 import java.math.BigDecimal;
 import java.util.Objects;
 
+/**
+ * A <b>catalogue entry</b>: one trim of one model year (e.g. 2024 Honda Civic Sport), with its specs,
+ * typical new price (MSRP), and typical used value. It describes a kind of car, not one physical
+ * vehicle: there is no VIN, mileage, color, or individual asking price. Identified by
+ * make + model + year + trim, matching the database's unique keys. See ARCHITECTURE.md, design note 11.
+ */
 public class Car {
 
     private final String id;
     private final String make;
     private final String model;
+    private final String trim;
     private final int year;
     private final BodyStyle bodyStyle;
     private final BigDecimal msrp;
@@ -28,6 +35,7 @@ public class Car {
             String id,
             String make,
             String model,
+            String trim,
             int year,
             BodyStyle bodyStyle,
             BigDecimal msrp,
@@ -46,6 +54,7 @@ public class Car {
         this.id = id;
         this.make = make;
         this.model = model;
+        this.trim = trim;
         this.year = year;
         this.bodyStyle = bodyStyle;
         this.msrp = msrp;
@@ -73,6 +82,11 @@ public class Car {
 
     public String getModel() {
         return model;
+    }
+
+    /** Trim level, e.g. "Sport" or "LE"; "Base" when the source has no specific trim. */
+    public String getTrim() {
+        return trim;
     }
 
     public int getYear() {
@@ -140,16 +154,16 @@ public class Car {
     }
 
     /**
-     * Proxy rule: a car is treated as new if its model year is less than one year old.
-     * We have no sale/mileage history, so age stands in for real condition.
+     * Whether this model year is still sold new: its model year is this year or later.
+     * Under the catalogue view this is the real meaning of "new", not a guess about one vehicle.
      */
     public boolean isNewModelYear(int currentYear) {
         return currentYear - year < 1;
     }
 
     /**
-     * The single price rule: price follows what the car actually is, not what the
-     * user asked for. A new car can't be bought at its used value.
+     * The single price rule: the typical price of this catalogue entry today. MSRP while the
+     * model year is sold new, otherwise the typical used value. Never what the user asked for.
      */
     public BigDecimal getEffectivePrice(int currentYear) {
         return isNewModelYear(currentYear) ? msrp : usedMarketValue;
@@ -174,6 +188,6 @@ public class Car {
 
     @Override
     public String toString() {
-        return year + " " + make + " " + model;
+        return year + " " + make + " " + model + " " + trim;
     }
 }

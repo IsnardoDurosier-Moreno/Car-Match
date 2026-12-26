@@ -30,12 +30,12 @@ class RecommendationScorerTest {
 
     @Test
     void dailyDriverScoresReliableEconomicalCarHigher() {
-        Car civic = new Car("c1", "Honda", "Civic", 2024, BodyStyle.SEDAN,
+        Car civic = new Car("c1", "Honda", "Civic", "Base", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
                 158, 32, 42, 88, Drivetrain.FWD, 4, Transmission.CVT,
                 72, false, 500, 5);
 
-        Car mustang = new Car("c2", "Ford", "Mustang GT", 2024, BodyStyle.COUPE,
+        Car mustang = new Car("c2", "Ford", "Mustang GT", "Base", 2024, BodyStyle.COUPE,
                 BigDecimal.valueOf(45000), BigDecimal.valueOf(40000),
                 480, 15, 24, 72, Drivetrain.RWD, 8, Transmission.MANUAL,
                 95, false, 300, 4);
@@ -55,12 +55,12 @@ class RecommendationScorerTest {
 
     @Test
     void trackUseCaseScoresPerformanceCarHigher() {
-        Car miata = new Car("m1", "Mazda", "MX-5 Miata", 2024, BodyStyle.CONVERTIBLE,
+        Car miata = new Car("m1", "Mazda", "MX-5 Miata", "Base", 2024, BodyStyle.CONVERTIBLE,
                 BigDecimal.valueOf(29000), BigDecimal.valueOf(26000),
                 181, 26, 34, 78, Drivetrain.RWD, 4, Transmission.MANUAL,
                 80, false, 150, 2);
 
-        Car odyssey = new Car("o1", "Honda", "Odyssey", 2024, BodyStyle.MINIVAN,
+        Car odyssey = new Car("o1", "Honda", "Odyssey", "Base", 2024, BodyStyle.MINIVAN,
                 BigDecimal.valueOf(38000), BigDecimal.valueOf(34000),
                 280, 19, 28, 86, Drivetrain.FWD, 6, Transmission.AUTOMATIC,
                 50, false, 3500, 8);
@@ -79,7 +79,7 @@ class RecommendationScorerTest {
 
     // Helper: a 2024 Civic (used in 2026) where only drivetrain and used price vary.
     private Car civic(Drivetrain drivetrain, int usedPrice) {
-        return new Car("c-" + drivetrain + "-" + usedPrice, "Honda", "Civic", 2024, BodyStyle.SEDAN,
+        return new Car("c-" + drivetrain + "-" + usedPrice, "Honda", "Civic", "Base", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(usedPrice),
                 158, 32, 42, 88, drivetrain, 4, Transmission.CVT,
                 72, false, 500, 5);
@@ -125,7 +125,7 @@ class RecommendationScorerTest {
 
     // Helper: a 2024 Civic where only combined MPG and horsepower vary.
     private Car civicWith(int mpg, int horsepower) {
-        return new Car("c-" + mpg + "-" + horsepower, "Honda", "Civic", 2024, BodyStyle.SEDAN,
+        return new Car("c-" + mpg + "-" + horsepower, "Honda", "Civic", "Base", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
                 horsepower, mpg, mpg, 88, Drivetrain.FWD, 4, Transmission.CVT,
                 72, false, 500, 5);
@@ -266,7 +266,7 @@ class RecommendationScorerTest {
     // ---- Issue #5: reliability counted once ----
 
     private Car civicWithReliability(int reliability) {
-        return new Car("c-rel-" + reliability, "Honda", "Civic", 2024, BodyStyle.SEDAN,
+        return new Car("c-rel-" + reliability, "Honda", "Civic", "Base", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
                 158, 32, 42, reliability, Drivetrain.FWD, 4, Transmission.CVT,
                 72, false, 500, 5);

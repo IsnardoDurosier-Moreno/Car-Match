@@ -39,7 +39,7 @@ class RecommendationExplainerTest {
     }
 
     private Car civic(int year, int usedPrice) {
-        return new Car("c-explain", "Honda", "Civic", year, BodyStyle.SEDAN,
+        return new Car("c-explain", "Honda", "Civic", "Base", year, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(usedPrice),
                 158, 37, 37, 88, Drivetrain.FWD, 4, Transmission.CVT,
                 72, false, 500, 5);

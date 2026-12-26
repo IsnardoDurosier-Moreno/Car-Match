@@ -31,7 +31,7 @@ class ScoreBreakdownTest {
 
     // 2024 Civic, used price $22,000, 37 mpg combined, 158 hp, reliability 88, FWD/CVT.
     private Car civic() {
-        return new Car("c-breakdown", "Honda", "Civic", 2024, BodyStyle.SEDAN,
+        return new Car("c-breakdown", "Honda", "Civic", "Base", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
                 158, 37, 37, 88, Drivetrain.FWD, 4, Transmission.CVT,
                 72, false, 500, 5);

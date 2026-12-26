@@ -25,7 +25,7 @@ class CarFilterTest {
     void setUp() {
         filter = new CarFilter(2026); // fixed "today" so results don't drift with the real date
         testCar = new Car(
-                "test-1", "Honda", "Civic", 2024, BodyStyle.SEDAN,
+                "test-1", "Honda", "Civic", "Base", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
                 158, 32, 42, 88, Drivetrain.FWD, 4, Transmission.CVT,
                 72, false, 500, 5);
@@ -207,7 +207,7 @@ class CarFilterTest {
     @Test
     void rejectsUsedCarWhenNewRequested() {
         Car oldCar = new Car(
-                "old-1", "Toyota", "Camry", 1998, BodyStyle.SEDAN,
+                "old-1", "Toyota", "Camry", "Base", 1998, BodyStyle.SEDAN,
                 BigDecimal.valueOf(20000), BigDecimal.valueOf(3500),
                 133, 23, 31, 82, Drivetrain.FWD, 4, Transmission.AUTOMATIC,
                 50, false, 400, 5);
@@ -229,7 +229,7 @@ class CarFilterTest {
     @Test
     void treatsOneYearOldCarAsUsed() {
         Car car2025 = new Car(
-                "t-2025", "Honda", "Civic", 2025, BodyStyle.SEDAN,
+                "t-2025", "Honda", "Civic", "Base", 2025, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
                 158, 32, 42, 88, Drivetrain.FWD, 4, Transmission.CVT,
                 72, false, 500, 5);
@@ -248,7 +248,7 @@ class CarFilterTest {
     @Test
     void rejectsCurrentModelYearWhenUsedRequested() {
         Car car2026 = new Car(
-                "t-2026", "Honda", "Civic", 2026, BodyStyle.SEDAN,
+                "t-2026", "Honda", "Civic", "Base", 2026, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
                 158, 32, 42, 88, Drivetrain.FWD, 4, Transmission.CVT,
                 72, false, 500, 5);

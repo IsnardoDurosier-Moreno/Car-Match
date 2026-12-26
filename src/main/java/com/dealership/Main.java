@@ -44,11 +44,12 @@ public class Main {
 
         for (CarRecommendation rec : recommendations) {
             Car car = rec.getCar();
-            System.out.printf("#%d  %s %s %s  (%.1f%% match)%n",
-                    rec.getRank(), 
-                    car.getYear(), 
-                    car.getMake(), 
-                    car.getModel(), 
+            System.out.printf("#%d  %s %s %s %s  (%.1f%% match)%n",
+                    rec.getRank(),
+                    car.getYear(),
+                    car.getMake(),
+                    car.getModel(),
+                    car.getTrim(), 
                     rec.getMatchPercentage());
 
             System.out.printf("    Body: %s | MSRP: $%,.0f | Used: $%,.0f%n",

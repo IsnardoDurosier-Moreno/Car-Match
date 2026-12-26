@@ -3,7 +3,7 @@
 ## Current status
 
 - **Stage:** 2 (SQL and database design), in progress. Stages 0-1 complete.
-- **Branch:** `stage-2-schema` (methodology PR #7 merged)
+- **Branch:** `stage-2-seed-data` (schema PR #8 merged)
 
 ## Stage progress
 
@@ -13,7 +13,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 |---|---|---|
 | 0 | Setup | 100% |
 | 1 | Recommendation engine | **100%** (10 of 10) |
-| 2 | SQL and database design | **60%** (6 of 10) |
+| 2 | SQL and database design | **80%** (8 of 10) |
 | 3 | JDBC | 0% |
 | 4 | Backend architecture | 0% |
 | 5 | Vehicle data import (ETL) | 0% |
@@ -41,8 +41,8 @@ Work order: item 1; then one PR for items 2-5 and 8; then 6-7; then 9-10.
 - [x] 3. Unique trims: re-seeding can't duplicate cars (issue #9)
 - [x] 4. Enum CHECKs: invalid body style / drivetrain / transmission rejected by the database (issue #11)
 - [x] 5. Model-year range that doesn't expire (issue #10)
-- [ ] 6. Catalogue vs listing decided, documented, reflected in schema if needed (issue #8 carry-over)
-- [ ] 7. Single source of seed data for in-memory and database (issue #13)
+- [x] 6. Catalogue vs listing decided, documented, reflected in schema if needed (issue #8 carry-over)
+- [x] 7. Single source of seed data for in-memory and database (issue #13)
 - [x] 8. Schema tests run by `mvn test` against real PostgreSQL
 - [ ] 9. JOIN practice: user writes the queries, Claude reviews
 - [ ] 10. Database design documented in ARCHITECTURE.md (diagram, tables, constraints)
@@ -61,7 +61,8 @@ Deferred: consistent car IDs / `findById("c001")` (Stage 3); real towing capacit
 | 2026-12-26 | Allowed column values enforced with `CHECK (... IN (...))` matching the Java enums, not PostgreSQL `ENUM` types or lookup tables (simple, readable; the ROADMAP names CHECKs). |
 | 2026-12-26 | Model year: `1990 <= year <= EXTRACT(YEAR FROM CURRENT_DATE) + 1`. Next year's models are sold this year; the bound only grows, so existing rows never become invalid. |
 | 2026-12-26 | `schema.sql` stays a build-from-scratch definition (`IF NOT EXISTS`); after schema changes, local databases are rebuilt with `reset.sql`. Versioned migrations (e.g. Flyway) deferred to Stage 7, when user data can't be reloaded. |
-| 2026-12-26 | Leaning: `Car` is a **catalogue entry** (a kind of car: make/model/year/trim, specs, MSRP, typical used value), not an inventory listing (one physical vehicle with mileage/VIN). Formal decision in Stage 2 item 6. |
+| 2026-12-26 | **`Car` is a catalogue entry** at the trim level (make/model/year/trim, specs, MSRP, typical used value), not an inventory listing (one physical vehicle with VIN/mileage/asking price). `Car` gains `trim`. Real inventory, if ever needed, would be a separate `listings` table referencing `trims` (not planned). |
+| 2026-12-26 | **`cars.csv` is the single source of seed data** (option C): Java reads it for the in-memory repository; SQL loads it into a staging table and normalizes it with set-based upserts. Chosen over generating SQL from Java (option B). Trims not in the old SQL seed are "Base" placeholders until Stage 5. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
 ## Stage 0 checklist
@@ -97,14 +98,14 @@ Numbers are referenced in later work. Check off when resolved.
 - [x] 5. Reliability counted twice (own 10% weight and inside `DAILY_DRIVING` use-case score).
 - [x] 6. Budget "sweet spot" (70–90% of max) penalizes cheaper cars; undocumented. (Replaced by a range-based rule in issue #3.)
 - [x] 7. `getEffectivePrice` duplicated in `CarFilter` and `RecommendationScorer`.
-- [ ] 8. New/used decided by hardcoded `year >= 2024` in `Car.isNewModelYear`; unclear whether `Car` is a catalogue entry or an inventory listing.
+- [x] 8. New/used decided by hardcoded `year >= 2024` in `Car.isNewModelYear`; unclear whether `Car` is a catalogue entry or an inventory listing.
 
 ### Database
 - [x] 9. `schema.sql` not rerunnable (`CREATE INDEX` without `IF NOT EXISTS`); `trims` lacks `UNIQUE(model_year_id, trim_name)`, so re-seeding duplicates cars.
 - [x] 10. `CHECK (year <= 2026)` rejects 2027 model years.
 - [x] 11. Enum columns (`body_style`, `drivetrain`, `transmission`) are free text; bad values throw `IllegalArgumentException` from `CarRowMapper`.
 - [ ] 12. Towing uses `cargo_capacity_lbs`; Tesla "mpg" is MPGe (mixed units).
-- [ ] 13. Two data sources (44 cars in `CarSeedData`, 10 in `seed_cars.sql`) with different ID formats; JDBC `findById("c001")` causes `NumberFormatException` (HTTP 500).
+- [ ] 13. Two data sources (44 cars in `CarSeedData`, 10 in `seed_cars.sql`) with different ID formats; JDBC `findById("c001")` causes `NumberFormatException` (HTTP 500). (Data sources unified via `cars.csv` in Stage 2; consistent IDs remain for Stage 3.)
 
 ### API, config, tests
 - [ ] 14. `budgetMin > budgetMax` not validated; builder `IllegalStateException` returns 500 instead of 400.
@@ -269,8 +270,7 @@ in the API (Stage 6); shopper scoring page (Stage 8); limitations in SCORING.md 
 - Stage 1 final: 100%. Stage 2 checklist (10 items) approved.
 - Installed PostgreSQL 16.16 via winget (interactive EDB installer; service `postgresql-x64-16`, automatic, port 5432;
   `C:\Program Files\PostgreSQL\16\bin` added to user PATH). User set `DB_PASSWORD` themselves.
-- User created `car_dealership`, loaded schema + seeds with `psql`, ran a 5-table JOIN (10 rows; includes a 1998 Camry
-  and a Tesla Model 3 that are not in `CarSeedData`, showing issue #13), and reproduced issue #9: rerunning
+- User created `car_dealership`, loaded schema + seeds with `psql`, ran a 5-table JOIN (10 rows), and reproduced issue #9: rerunning
   `schema.sql` fails on every `CREATE INDEX` ("relation ... already exists").
 
 ### 2026-12-26 (branch `stage-2-schema`: items 2-5 and 8)
@@ -286,6 +286,29 @@ in the API (Stage 6); shopper scoring page (Stage 8); limitations in SCORING.md 
   7/7 skipped with a wrong password.
 - `mvn test`: 83 tests, 82 pass; the only error is the Docker-only `JdbcCarRepositoryTest`.
 - Found for Stage 3: `JdbcCarRepositoryTest.splitStatements` drops any chunk starting with a `--` comment line,
-  silently skipping `CREATE TABLE makes` and the first insert of each car. Not fixed here (that test can't run without Docker).
+  silently skipping `CREATE TABLE makes` and the first insert of each car. (Fixed on `stage-2-seed-data`: the splitter was removed.)
 - Environment note: VS Code sessions started before `DB_PASSWORD` was set don't see it; `mvn test` from such a terminal
   skips `SchemaTest`. Open a new terminal (or fully restart VS Code) to pick it up.
+
+### 2026-12-26 (branch `stage-2-seed-data`: items 6-7)
+- Correction: an earlier entry said the SQL seed's 1998 Camry and Tesla Model 3 were not in `CarSeedData`. Wrong: a
+  line-by-line comparison showed the 10 SQL cars were an exact subset of the 44 Java cars with identical values; SQL
+  only added trim names. The entry above was corrected.
+- Item 6: `Car` is a catalogue entry (decision table). `Car` gained `trim` (constructor + 17 call sites, mostly tests
+  using "Base"); `JdbcCarRepository`/`CarRowMapper` read `trim_name`; `toString` and `Main` show it. Javadoc on `Car`,
+  `isNewModelYear`, `getEffectivePrice` now state the catalogue meaning. ARCHITECTURE design note 11.
+- Item 7: new `db/cars.csv` (44 rows, generated from the old `CarSeedData` values, so nothing changed; 9 real trim names
+  from the old SQL seed, others "Base"; `make_discontinued_year` replaces `seed_makes.sql`, which was deleted).
+  - Java: `CarSeedData` reads the CSV from the classpath with a strict reader (header check, column count, enum and
+    number parsing; errors name the line). `InMemoryCarRepository` keeps file order (LinkedHashMap) and rejects
+    duplicate ids, so `findAll()` and tie order are deterministic.
+  - SQL: `seed_staging.sql` (TEMP staging table), `seed_cars.sql` rewritten as 6 set-based `INSERT ... SELECT ... JOIN`
+    statements that upsert by natural key (`ON CONFLICT ... DO UPDATE SET ... = EXCLUDED...`), `load_seed.sql` (psql
+    entry point: `\copy` + `\ir`, all-or-nothing transaction). Verified with psql: loading twice gives 22 makes and
+    44 of everything else.
+- Tests: shared `TestDatabase` helper (throwaway DB + same loader via the JDBC COPY API); `SchemaTest` uses it;
+  `CarSeedDataTest` (9: count, unique ids and natural keys, exact first row, discontinued flag, bad header/row/enum,
+  blank lines); `SeedConsistencyTest` (database via `JdbcCarRepository` equals in-memory, every field except id). A
+  deliberate column swap in `seed_cars.sql` made it fail. `JdbcCarRepositoryTest` (Docker) now uses the same loader.
+- `mvn test`: 93 tests, 92 pass; the only error is the Docker-only `JdbcCarRepositoryTest`. Demo scores unchanged.
+- Not done: consistent ids between in-memory ("c001") and database (trim number) remain Stage 3.

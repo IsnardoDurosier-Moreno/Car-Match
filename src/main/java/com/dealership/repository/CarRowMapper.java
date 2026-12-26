@@ -16,6 +16,7 @@ public class CarRowMapper {
                 String.valueOf(rs.getInt("trim_id")),
                 rs.getString("make_name"),
                 rs.getString("model_name"),
+                rs.getString("trim_name"),
                 rs.getInt("year"),
                 BodyStyle.valueOf(rs.getString("body_style")),
                 rs.getBigDecimal("msrp"),
