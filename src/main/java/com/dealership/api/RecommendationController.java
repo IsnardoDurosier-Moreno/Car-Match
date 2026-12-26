@@ -38,7 +38,7 @@ public class RecommendationController {
     }
 
     @GetMapping("/cars/{id}")
-    public ResponseEntity<RecommendationResponse.CarDto> getCar(@PathVariable String id) {
+    public ResponseEntity<RecommendationResponse.CarDto> getCar(@PathVariable("id") String id) {
         return repository.findById(id)
                 .map(car -> ResponseEntity.ok(RecommendationResponse.CarDto.from(car)))
                 .orElse(ResponseEntity.notFound().build());

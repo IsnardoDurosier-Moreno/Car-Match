@@ -13,7 +13,7 @@
 | 2026-12-21 | This repository (`Car-Dealership`) is canonical. `d:\Coding\CarMatch` is an older flattened copy with unresolved merge-conflict markers in 22 files; left untouched for now. |
 | 2026-12-21 | Database remains PostgreSQL. |
 | 2026-12-25 | MPG ranking: keep "one job per field" (API `minMpg` = required only). Tesla rank jump is a data problem (issue #12). |
-| 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implementation not started yet. |
+| 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
 ## Stage 0 checklist
 
@@ -116,3 +116,19 @@ Numbers are referenced in later work. Check off when resolved.
 - Behavior change: a *required* MPG no longer sets the fuel-economy baseline. With no preferred MPG the
   generic 15–60 scale is used, which compresses gas cars (~50) and lets the Tesla's MPGe value (132)
   dominate; `Main` now ranks the Model 3 #2 (was #6). Root cause is issue #12 (mixed units).
+
+### 2026-12-25 (branch `stage-1-no-tesla`, based on `stage-1-flexible-constraints`)
+- Dealership policy: Tesla is never offered. `DealershipPolicy` holds the excluded makes and the
+  customer message; `ExcludedMakesCarRepository` (decorator) wraps any `CarRepository` and hides
+  excluded makes from both `findAll` and `findById`. Wired in `AppConfig` and `Main`.
+- Tesla stays in the seed data on purpose so tests can prove it is never returned.
+- Found and fixed pre-existing bug: `GET /api/cars/{id}` always failed when built with Maven
+  (`@PathVariable` had no explicit name and the compiler lacks `-parameters`). Fixed with
+  `@PathVariable("id")`.
+- New tests: `ExcludedMakesCarRepositoryTest` (5), controller tests for 404 on the Tesla, 200 on an
+  allowed car, and no Tesla in recommendations. `mvn test`: 40/41 (Docker test only).
+- Known limit: the rule is applied where repositories are wired (AppConfig, Main). Code that builds
+  a raw repository directly (e.g. `RecommendationEngineTest`) bypasses it; the Stage 5 importer
+  must also use the policy.
+- Follow-up idea: add `<parameters>true</parameters>` to the compiler plugin in `pom.xml` (what
+  Spring Boot's parent POM does) so future `@PathVariable`/`@RequestParam` need no explicit names.

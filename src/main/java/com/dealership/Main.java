@@ -8,6 +8,8 @@ import com.dealership.model.Drivetrain;
 import com.dealership.model.VehicleCondition;
 import com.dealership.preference.UserPreferences;
 import com.dealership.preference.VehicleUseCase;
+import com.dealership.policy.DealershipPolicy;
+import com.dealership.repository.ExcludedMakesCarRepository;
 import com.dealership.repository.InMemoryCarRepository;
 import com.dealership.service.RecommendationEngine;
 
@@ -18,7 +20,10 @@ import java.util.Set;
 public class Main {
 
     public static void main(String[] args) {
-        RecommendationEngine engine = new RecommendationEngine(new InMemoryCarRepository());
+        RecommendationEngine engine = new RecommendationEngine(
+                new ExcludedMakesCarRepository(new InMemoryCarRepository(), DealershipPolicy.EXCLUDED_MAKES));
+
+        System.out.println(DealershipPolicy.EXCLUDED_MAKES_MESSAGE);
 
         UserPreferences prefs = UserPreferences.builder()
                 .preferredBudgetMin(BigDecimal.valueOf(20000))
