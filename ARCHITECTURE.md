@@ -64,16 +64,21 @@ Entry points: `Main` (console demo, no Spring) and `CarDealershipApplication` (S
    to everyone through the `ExcludedMakesCarRepository` decorator, so every route to a car obeys it.
 10. **Calculation is separate from presentation.** `RecommendationExplainer` reads a `ScoreBreakdown` and writes
     plain-language strengths and drawbacks; it never changes a score. Wording can change without touching scoring.
+11. **`Car` is a catalogue entry, not an inventory listing.** One trim of one model year (2024 Honda Civic Sport),
+    identified by make + model + year + trim like the database's unique keys. MSRP and used value are typical prices
+    for that entry; "new" means the model year is still sold new. No VIN, mileage, color, or individual asking price.
+    Real inventory, if ever needed, would be a `listings` table referencing `trims`.
+12. **One source of seed data.** `src/main/resources/db/cars.csv` (one flat row per car). `CarSeedData` reads it for
+    the in-memory repository; `load_seed.sql` copies it into a staging table and `seed_cars.sql` normalizes it into
+    the six tables. `SeedConsistencyTest` checks both paths produce the same cars.
 
 ## Assumptions
 
-- **New vs used is a proxy.** With no sale/mileage history, a car counts as new when
-  `currentYear - modelYear < 1`. The current year is passed in (not read inside the rule) so tests
+- **New vs used follows the model year.** For a catalogue entry, "new" means the model year is still sold
+  new: `currentYear - modelYear < 1`. The current year is passed in (not read inside the rule) so tests
   can pin it.
 
 ## Open questions
 
-- Is a `Car` a catalogue entry (make/model/year/trim) or an inventory listing (a specific vehicle
-  with mileage, price, new/used condition)? This determines how "condition" and price should work.
 - How should electric vehicles' MPGe be compared with gasoline MPG? (Issue #12)
 - Should hard filters move into SQL `WHERE` clauses for scalability? (Stage 3)

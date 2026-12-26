@@ -227,9 +227,9 @@ ratings budget 5, fuel 5, reliability 10, everything else 0.
 
 ## 9. Assumptions
 
-- **New vs used is inferred from model year** (no mileage or sale history yet). The catalogue-vs-listing question is
-  in Stage 2.
-- **Reliability, aftermarket support, and used market value are placeholder seed data** (`CarSeedData`). Real sources
+- **A car is a catalogue entry** (one trim of one model year), not a specific vehicle, so "new" means the model year
+  is still sold new and prices are typical prices. See ARCHITECTURE.md, design note 11.
+- **Reliability, aftermarket support, and used market value are placeholder seed data** (`db/cars.csv`). Real sources
   are chosen in Stage 5; until then these sub-scores are only as good as the seed values.
 - **Cargo capacity stands in for towing capacity** in TOWING (there is no towing field).
 

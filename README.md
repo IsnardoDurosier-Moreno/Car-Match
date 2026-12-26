@@ -20,7 +20,9 @@ mvn test
 
 `SchemaTest` checks the database constraints against a local PostgreSQL server, using `DB_URL`, `DB_USER`, and `DB_PASSWORD` (same defaults as the app). It creates and drops its own `car_dealership_test` database and never touches your data. Without a reachable server it is skipped.
 
-After `schema.sql` changes, rebuild a local database with `src/main/resources/db/reset.sql` (development only: drops all tables), then rerun `schema.sql`, `seed_makes.sql`, and `seed_cars.sql`.
+After `schema.sql` changes, rebuild a local database with `src/main/resources/db/reset.sql` (development only: drops all tables), then rerun `schema.sql` and `load_seed.sql`.
+
+Seed data lives in one place, `src/main/resources/db/cars.csv`: the in-memory repository reads it, and `load_seed.sql` loads it into PostgreSQL. `SeedConsistencyTest` checks both give the same cars.
 
 See also [ROADMAP.md](ROADMAP.md), [PROGRESS.md](PROGRESS.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [SCORING.md](SCORING.md) (how match percentages are calculated).
 
@@ -60,10 +62,11 @@ Returns details for a single car by ID.
 ## JDBC Mode
 
 1. Create a PostgreSQL database named `car_dealership`
-2. Run the SQL scripts in order:
-   - `src/main/resources/db/schema.sql`
-   - `src/main/resources/db/seed_makes.sql`
-   - `src/main/resources/db/seed_cars.sql`
+2. From the project root, create the tables and load the seed catalogue (`cars.csv`):
+   ```bash
+   psql -U postgres -h localhost -d car_dealership -f src/main/resources/db/schema.sql
+   psql -U postgres -h localhost -d car_dealership -f src/main/resources/db/load_seed.sql
+   ```
 3. Set environment variables and start:
 
 ```bash

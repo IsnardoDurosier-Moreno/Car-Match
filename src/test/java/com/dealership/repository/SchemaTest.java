@@ -4,16 +4,10 @@ import com.dealership.model.BodyStyle;
 import com.dealership.model.Drivetrain;
 import com.dealership.model.Transmission;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Savepoint;
@@ -29,66 +23,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * Checks the constraints in schema.sql against a real PostgreSQL server.
- * <p>
- * Connection settings come from the same environment variables as the app
- * (DB_URL, DB_USER, DB_PASSWORD, with the same defaults). The test never touches the database
- * named in DB_URL: it drops and recreates its own database, {@value #TEST_DB}, on every run.
- * If no server is reachable, every test is <b>skipped</b> (not failed), so the build still works
- * on a machine without PostgreSQL.
+ * Checks the constraints in schema.sql against a real PostgreSQL server, using the throwaway
+ * {@link TestDatabase} (the app's own database is never touched). If no server is reachable,
+ * every test is <b>skipped</b> (not failed), so the build still works without PostgreSQL.
  * <p>
  * Each test runs in a transaction that is rolled back afterwards, so tests can't affect each other.
  * Rejections are checked by PostgreSQL error code (SQLSTATE), not by message text.
  */
 class SchemaTest {
 
-    private static final String TEST_DB = "car_dealership_test";
     private static final String UNIQUE_VIOLATION = "23505";
     private static final String CHECK_VIOLATION = "23514";
-
-    private static final List<String> SCRIPTS = List.of(
-            "src/main/resources/db/schema.sql",
-            "src/main/resources/db/seed_makes.sql",
-            "src/main/resources/db/seed_cars.sql");
 
     private static final List<String> TABLES = List.of(
             "makes", "models", "model_years", "trims", "car_specs", "pricing");
 
-    private static String testDbUrl;
-    private static String user;
-    private static String password;
-    private static String skipReason;
-
     private Connection conn;
 
-    @BeforeAll
-    static void createTestDatabase() throws Exception {
-        String appUrl = env("DB_URL", "jdbc:postgresql://localhost:5432/car_dealership");
-        user = env("DB_USER", "postgres");
-        password = env("DB_PASSWORD", "postgres");
-
-        // Same server, different database: swap the last path segment of the JDBC URL.
-        String serverUrl = appUrl.replaceAll("/[^/?]*(\\?.*)?$", "/");
-        testDbUrl = serverUrl + TEST_DB;
-
-        try (Connection admin = DriverManager.getConnection(serverUrl + "postgres", user, password);
-             Statement stmt = admin.createStatement()) {
-            stmt.execute("DROP DATABASE IF EXISTS " + TEST_DB + " WITH (FORCE)");
-            stmt.execute("CREATE DATABASE " + TEST_DB);
-        } catch (SQLException e) {
-            skipReason = "No PostgreSQL available at " + serverUrl + " (" + e.getMessage() + ")";
-            return;
-        }
-
-        try (Connection c = DriverManager.getConnection(testDbUrl, user, password)) {
-            runScripts(c);
-        }
-    }
-
     @BeforeEach
-    void openTransaction() throws SQLException {
+    void openTransaction() throws Exception {
+        String skipReason = TestDatabase.skipReason();
         assumeTrue(skipReason == null, () -> skipReason);
-        conn = DriverManager.getConnection(testDbUrl, user, password);
+        conn = TestDatabase.connect();
         conn.setAutoCommit(false);
     }
 
@@ -107,14 +63,14 @@ class SchemaTest {
         Map<String, Integer> before = rowCounts();
         assertTrue(before.get("trims") > 0, "seed data should have loaded");
 
-        assertDoesNotThrow(() -> runScripts(conn));
+        assertDoesNotThrow(() -> TestDatabase.loadSchemaAndSeed(conn));
 
         assertEquals(before, rowCounts());
     }
 
     @Test
     void duplicateTrimIsRejected() {
-        // The seed data already has a 2024 Honda Civic "Sport".
+        // cars.csv already has a 2024 Honda Civic "Sport".
         assertRejected(UNIQUE_VIOLATION, insertTrimSql("Sport", "SEDAN"));
     }
 
@@ -239,19 +195,5 @@ class SchemaTest {
             counts.put(table, queryInt("SELECT count(*)::int FROM " + table));
         }
         return counts;
-    }
-
-    /** Sends each file to PostgreSQL whole; the driver handles multiple statements and comments. */
-    private static void runScripts(Connection c) throws SQLException, IOException {
-        try (Statement stmt = c.createStatement()) {
-            for (String script : SCRIPTS) {
-                stmt.execute(Files.readString(Path.of(script), StandardCharsets.UTF_8));
-            }
-        }
-    }
-
-    private static String env(String name, String fallback) {
-        String value = System.getenv(name);
-        return value == null || value.isBlank() ? fallback : value;
     }
 }

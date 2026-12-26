@@ -8,14 +8,9 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.List;
-import java.util.stream.Stream;
 
 import com.dealership.config.DatabaseConfig;
 import com.dealership.model.Car;
@@ -43,10 +38,9 @@ class JdbcCarRepositoryTest {
                 postgres.getUsername(),
                 postgres.getPassword()));
 
-        runSqlScripts(
-                "src/main/resources/db/schema.sql",
-                "src/main/resources/db/seed_makes.sql",
-                "src/main/resources/db/seed_cars.sql");
+        try (Connection conn = databaseConfig.getDataSource().getConnection()) {
+            TestDatabase.loadSchemaAndSeed(conn); // same loader as the local-PostgreSQL tests
+        }
 
         repository = new JdbcCarRepository(databaseConfig.getDataSource());
     }
@@ -69,26 +63,5 @@ class JdbcCarRepositoryTest {
         List<Car> cars = repository.findAll();
         Car first = cars.get(0);
         assertTrue(repository.findById(first.getId()).isPresent());
-    }
-
-    private static void runSqlScripts(String... paths) throws SQLException, IOException {
-        try (Connection conn = databaseConfig.getDataSource().getConnection();
-             Statement stmt = conn.createStatement()) {
-            for (String path : paths) {
-                String sql = Files.readString(Path.of(path), StandardCharsets.UTF_8);
-                for (String statement : splitStatements(sql)) {
-                    if (!statement.isBlank()) {
-                        stmt.execute(statement);
-                    }
-                }
-            }
-        }
-    }
-
-    private static List<String> splitStatements(String sql) {
-        return Stream.of(sql.split(";"))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty() && !s.startsWith("--"))
-                .toList();
     }
 }

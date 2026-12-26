@@ -13,7 +13,7 @@ class CarTest {
 
     private Car civic(int modelYear) {
         return new Car(
-                "t-" + modelYear, "Honda", "Civic", modelYear, BodyStyle.SEDAN,
+                "t-" + modelYear, "Honda", "Civic", "Base", modelYear, BodyStyle.SEDAN,
                 MSRP, USED_VALUE,
                 158, 32, 42, 88, Drivetrain.FWD, 4, Transmission.CVT,
                 72, false, 500, 5);

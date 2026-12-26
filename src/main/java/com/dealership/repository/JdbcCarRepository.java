@@ -18,6 +18,7 @@ public class JdbcCarRepository implements CarRepository {
                 t.id AS trim_id,
                 mk.name AS make_name,
                 m.name AS model_name,
+                t.trim_name,
                 my.year,
                 t.body_style,
                 p.msrp,
@@ -39,7 +40,7 @@ public class JdbcCarRepository implements CarRepository {
             JOIN makes mk ON m.make_id = mk.id
             JOIN car_specs cs ON cs.trim_id = t.id
             JOIN pricing p ON p.trim_id = t.id
-            ORDER BY mk.name, m.name, my.year DESC
+            ORDER BY mk.name, m.name, my.year DESC, t.trim_name
             """;
 
     private static final String FIND_BY_ID_SQL = """
@@ -47,6 +48,7 @@ public class JdbcCarRepository implements CarRepository {
                 t.id AS trim_id,
                 mk.name AS make_name,
                 m.name AS model_name,
+                t.trim_name,
                 my.year,
                 t.body_style,
                 p.msrp,
