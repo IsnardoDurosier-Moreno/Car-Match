@@ -1,5 +1,7 @@
 package com.dealership.service;
 
+import com.dealership.explanation.Explanation;
+import com.dealership.explanation.RecommendationExplainer;
 import com.dealership.filter.CarFilter;
 import com.dealership.model.Car;
 import com.dealership.model.CarRecommendation;
@@ -17,15 +19,23 @@ public class RecommendationEngine {
     private final CarRepository repository;
     private final CarFilter filter;
     private final RecommendationScorer scorer;
+    private final RecommendationExplainer explainer;
 
     public RecommendationEngine(CarRepository repository) {
         this(repository, new CarFilter(), new RecommendationScorer());
     }
 
+    /** The explainer uses the scorer's year, so stated prices match scored prices. */
     public RecommendationEngine(CarRepository repository, CarFilter filter, RecommendationScorer scorer) {
+        this(repository, filter, scorer, new RecommendationExplainer(scorer.currentYear()));
+    }
+
+    public RecommendationEngine(CarRepository repository, CarFilter filter, RecommendationScorer scorer,
+                                RecommendationExplainer explainer) {
         this.repository = repository;
         this.filter = filter;
         this.scorer = scorer;
+        this.explainer = explainer;
     }
 
     public List<CarRecommendation> recommend(UserPreferences prefs) {
@@ -38,7 +48,8 @@ public class RecommendationEngine {
         List<CarRecommendation> results = new ArrayList<>();
         for (int i = 0; i < scored.size(); i++) {
             ScoredCar entry = scored.get(i);
-            results.add(new CarRecommendation(entry.car(), entry.breakdown(), i + 1));
+            Explanation explanation = explainer.explain(entry.car(), prefs, entry.breakdown());
+            results.add(new CarRecommendation(entry.car(), entry.breakdown(), explanation, i + 1));
         }
         return results;
     }
