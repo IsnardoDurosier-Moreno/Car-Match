@@ -43,10 +43,22 @@ Entry points: `Main` (console demo, no Spring) and `CarDealershipApplication` (S
    copies, so they cannot change during a recommendation run.
 5. **Normalized schema.** makes → models → model_years → trims, with `car_specs` and `pricing` 1:1
    on trims. See `src/main/resources/db/schema.sql`.
+6. **Each criterion has exactly one job: requirement or preference.** Requirements are pass/fail in
+   `CarFilter`; preferences only affect ranking in `RecommendationScorer`. Where both make sense
+   (drivetrain, transmission) there are separate `required*` and `preferred*` fields. The current
+   classification is documented on `UserPreferences`.
+7. **One price rule.** `Car.getEffectivePrice(currentYear)` is the only place price is decided
+   (MSRP if new, used value otherwise). Filter and scorer both call it.
+
+## Assumptions
+
+- **New vs used is a proxy.** With no sale/mileage history, a car counts as new when
+  `currentYear - modelYear < 1`. The current year is passed in (not read inside the rule) so tests
+  can pin it.
 
 ## Open questions
 
 - Is a `Car` a catalogue entry (make/model/year/trim) or an inventory listing (a specific vehicle
   with mileage, price, new/used condition)? This determines how "condition" and price should work.
-- Which preferences are mandatory requirements, and which are weighted preferences? (Stage 1)
+- Should min MPG and min/max horsepower be requirements (current) or preferences? (Issue #1)
 - Should hard filters move into SQL `WHERE` clauses for scalability? (Stage 3)

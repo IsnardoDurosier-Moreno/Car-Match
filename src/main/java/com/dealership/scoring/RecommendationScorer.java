@@ -58,35 +58,29 @@ public class RecommendationScorer {
                 .doubleValue();
     }
 
+    /**
+     * Budget fit, using the user's own range:
+     * <ul>
+     *   <li>price within [budgetMin, budgetMax] -> 100 (exactly what the user asked for)</li>
+     *   <li>price below budgetMin -> proportional: 100 * price / budgetMin
+     *       (e.g. min $20,000, price $15,000 -> 75)</li>
+     *   <li>price above budgetMax -> 0 (normally unreachable: CarFilter removes these;
+     *       kept so the scorer is safe when called on its own)</li>
+     * </ul>
+     */
     private double scoreBudgetFit(Car car, UserPreferences prefs) {
         BigDecimal price = car.getEffectivePrice(currentYear);
         BigDecimal max = prefs.getBudgetMax();
         BigDecimal min = prefs.getBudgetMin();
 
-        if (max.compareTo(BigDecimal.ZERO) <= 0) {
-            return 50;
-        }
-
-        double ratio = price.doubleValue() / max.doubleValue();
-        double sweetSpotLow = 0.70;
-        double sweetSpotHigh = 0.90;
-
-        if (ratio >= sweetSpotLow && ratio <= sweetSpotHigh) {
-            return 100;
-        }
-        if (ratio < sweetSpotLow) {
-            return clamp(ratio / sweetSpotLow * 100);
-        }
-        if (ratio <= 1.0) {
-            return clamp(100 - (ratio - sweetSpotHigh) / (1.0 - sweetSpotHigh) * 30);
-        }
-
-        BigDecimal range = max.subtract(min);
-        if (range.compareTo(BigDecimal.ZERO) <= 0) {
+        if (price.compareTo(max) > 0) {
             return 0;
         }
-        BigDecimal over = price.subtract(max);
-        return clamp(100 - over.divide(range, 4, RoundingMode.HALF_UP).doubleValue() * 100);
+        if (price.compareTo(min) >= 0) {
+            return 100;
+        }
+        // Here price < min, so min > 0 and the division is safe.
+        return clamp(price.doubleValue() / min.doubleValue() * 100);
     }
 
     private double scoreFuelEconomy(Car car, UserPreferences prefs) {

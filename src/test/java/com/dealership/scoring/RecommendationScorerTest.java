@@ -12,6 +12,9 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RecommendationScorerTest {
@@ -70,5 +73,47 @@ class RecommendationScorerTest {
         double odysseyScore = scorer.score(odyssey, prefs);
 
         assertTrue(miataScore > odysseyScore);
+    }
+
+    // Helper: a 2024 Civic (used in 2026) where only drivetrain and used price vary.
+    private Car civic(Drivetrain drivetrain, int usedPrice) {
+        return new Car("c-" + drivetrain + "-" + usedPrice, "Honda", "Civic", 2024, BodyStyle.SEDAN,
+                BigDecimal.valueOf(24500), BigDecimal.valueOf(usedPrice),
+                158, 32, 42, 88, drivetrain, 4, Transmission.CVT,
+                72, false, 500, 5);
+    }
+
+    @Test
+    void preferredDrivetrainMatchAddsExactlySevenPoints() {
+        // Drivetrain sub-score: 100 if preferred, 30 if not. Weight 0.10.
+        // Everything else is identical, so the totals differ by (100 - 30) * 0.10 = 7.0.
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMin(BigDecimal.valueOf(20000))
+                .budgetMax(BigDecimal.valueOf(30000))
+                .preferredDrivetrains(Set.of(Drivetrain.AWD))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
+        double awd = scorer.score(civic(Drivetrain.AWD, 22000), prefs);
+        double fwd = scorer.score(civic(Drivetrain.FWD, 22000), prefs);
+
+        assertEquals(7.0, awd - fwd, 0.11); // 0.11 allows for rounding each score to 1 decimal
+    }
+
+    @Test
+    void priceBelowBudgetMinLosesProportionalBudgetPoints() {
+        // Budget min 20,000. Price 22,000 is in range -> budget score 100.
+        // Price 15,000 is below min -> 100 * 15,000 / 20,000 = 75.
+        // Budget weight 0.20, so the totals differ by (100 - 75) * 0.20 = 5.0.
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMin(BigDecimal.valueOf(20000))
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
+        double inRange = scorer.score(civic(Drivetrain.FWD, 22000), prefs);
+        double belowMin = scorer.score(civic(Drivetrain.FWD, 15000), prefs);
+
+        assertEquals(5.0, inRange - belowMin, 0.11);
     }
 }

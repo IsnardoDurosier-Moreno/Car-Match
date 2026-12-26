@@ -118,7 +118,20 @@ class CarFilterTest {
     }
 
     @Test
-    void rejectsWrongDrivetrain() {
+    void rejectsWrongRequiredDrivetrain() {
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMin(BigDecimal.valueOf(20000))
+                .budgetMax(BigDecimal.valueOf(30000))
+                .requiredDrivetrains(Set.of(Drivetrain.AWD))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
+        assertFalse(filter.passes(testCar, prefs));
+    }
+
+    @Test
+    void keepsCarWhenPreferredDrivetrainDoesNotMatch() {
+        // FWD car, user *prefers* AWD: a preference must not remove the car
         UserPreferences prefs = UserPreferences.builder()
                 .budgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
@@ -126,7 +139,32 @@ class CarFilterTest {
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .build();
 
+        assertTrue(filter.passes(testCar, prefs));
+    }
+
+    @Test
+    void rejectsWrongRequiredTransmission() {
+        // CVT car, user *requires* a manual
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMin(BigDecimal.valueOf(20000))
+                .budgetMax(BigDecimal.valueOf(30000))
+                .requiredTransmissions(Set.of(Transmission.MANUAL))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
         assertFalse(filter.passes(testCar, prefs));
+    }
+
+    @Test
+    void keepsCarPricedBelowBudgetMin() {
+        // Used price 22,000 is below the 23,000 minimum: still affordable, so it stays
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMin(BigDecimal.valueOf(23000))
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
+        assertTrue(filter.passes(testCar, prefs));
     }
 
     @Test

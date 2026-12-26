@@ -41,10 +41,10 @@ Numbers are referenced in later work. Check off when resolved.
 ### Recommendation engine
 - [ ] 1. No user importance weights; `ScoringWeights.defaults()` is fixed.
 - [ ] 2. No explanations; sub-scores are computed then discarded in `RecommendationScorer.score`.
-- [ ] 3. Requirements and preferences conflated: `preferredDrivetrains`/`preferredTransmissions` are hard filters in `CarFilter`, so the scorer's mismatch branch (30) and the over-budget branch are unreachable.
+- [x] 3. Requirements and preferences conflated: `preferredDrivetrains`/`preferredTransmissions` are hard filters in `CarFilter`, so the scorer's mismatch branch (30) and the over-budget branch are unreachable.
 - [ ] 4. Neutral defaults (70 performance, 75 drivetrain) inflate the match percentage when the user states no preference.
 - [ ] 5. Reliability counted twice (own 10% weight and inside `DAILY_DRIVING` use-case score).
-- [ ] 6. Budget "sweet spot" (70–90% of max) penalizes cheaper cars; undocumented.
+- [x] 6. Budget "sweet spot" (70–90% of max) penalizes cheaper cars; undocumented. (Replaced by a range-based rule in issue #3.)
 - [x] 7. `getEffectivePrice` duplicated in `CarFilter` and `RecommendationScorer`.
 - [ ] 8. New/used decided by hardcoded `year >= 2024` in `Car.isNewModelYear`; unclear whether `Car` is a catalogue entry or an inventory listing.
 
@@ -86,3 +86,15 @@ Numbers are referenced in later work. Check off when resolved.
   New `CarTest`; `RecommendationScorerTest` pins the year. `mvn test`: 22/23 pass (only the Docker test errors).
 - Noted trade-off: filter and scorer each hold their own `currentYear`; they could disagree if constructed with
   different years. Acceptable for now (both default to `Year.now()`).
+- Issue #3 resolved (option A, separate fields):
+  - Requirements (filtered): budgetMax, vehicleTypes, minPassengers, condition, `requiredDrivetrains`,
+    `requiredTransmissions`, minMpg, min/max horsepower.
+  - Preferences (scored only): budgetMin, `preferredDrivetrains`, `preferredTransmissions`, use cases.
+  - Budget fit is now range-based: 100 inside [min, max], `100 * price / min` below min (resolves #6).
+  - New tests: required vs preferred drivetrain/transmission, below-min car kept, and exact-value scorer
+    tests (+7.0 for preferred drivetrain, −5.0 for a car 25% under budget min).
+  - `mvn test`: 27/28 pass (only the Docker test errors).
+- Open: min MPG and min/max horsepower stay requirements for now; their partial-credit branches in the
+  scorer are still unreachable. Decide with issue #1 (importance weights).
+- Open: the API (`RecommendationRequest`) does not expose `requiredDrivetrains`/`requiredTransmissions`
+  yet; deferred to Stage 6 so the Spring layer stays untouched.
