@@ -1,6 +1,7 @@
 package com.dealership.scoring;
 
 import com.dealership.model.Car;
+import com.dealership.preference.Criterion;
 import com.dealership.preference.UserPreferences;
 import com.dealership.preference.VehicleUseCase;
 import com.dealership.usecase.UseCaseScorer;
@@ -8,54 +9,54 @@ import com.dealership.usecase.UseCaseScorer;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Year;
+import java.util.EnumMap;
+import java.util.Map;
 
 public class RecommendationScorer {
 
-    private final ScoringWeights weights;
     private final UseCaseScorer useCaseScorer;
     private final int currentYear;
 
-    /** Production use: default weights, real current year. */
+    /** Production use: real current year. */
     public RecommendationScorer() {
         this(Year.now().getValue());
     }
 
     /** Tests can fix the year so prices (new vs used) don't change over time. */
     public RecommendationScorer(int currentYear) {
-        this(ScoringWeights.defaults(), new UseCaseScorer(), currentYear);
-    }
-
-    public RecommendationScorer(ScoringWeights weights, UseCaseScorer useCaseScorer) {
-        this(weights, useCaseScorer, Year.now().getValue());
-    }
-
-    public RecommendationScorer(ScoringWeights weights, UseCaseScorer useCaseScorer, int currentYear) {
-        this.weights = weights;
-        this.useCaseScorer = useCaseScorer;
+        this.useCaseScorer = new UseCaseScorer();
         this.currentYear = currentYear;
     }
 
+    /**
+     * Weighted sum of the per-criterion sub-scores (each 0-100). Weights come from the
+     * user's importance ratings (see ScoringWeights), so the result is also 0-100.
+     */
     public double score(Car car, UserPreferences prefs) {
-        double budgetScore = scoreBudgetFit(car, prefs);
-        double fuelScore = scoreFuelEconomy(car, prefs);
-        double performanceScore = scorePerformance(car, prefs);
-        double drivetrainScore = scoreDrivetrainTransmission(car, prefs);
-        double useCaseScore = useCaseScorer.scoreForAllUseCases(
-                car, prefs.getPrimaryUseCase(), prefs.getSecondaryUseCases());
-        double reliabilityScore = car.getReliabilityScore();
-        double aftermarketScore = scoreAftermarket(car, prefs);
+        ScoringWeights weights = ScoringWeights.from(prefs.getImportance());
+        Map<Criterion, Double> subScores = scoreEachCriterion(car, prefs);
 
-        double total = budgetScore * weights.getBudgetFit()
-                + fuelScore * weights.getFuelEconomy()
-                + performanceScore * weights.getPerformance()
-                + drivetrainScore * weights.getDrivetrainTransmission()
-                + useCaseScore * weights.getUseCaseSuitability()
-                + reliabilityScore * weights.getReliability()
-                + aftermarketScore * weights.getAftermarketSupport();
+        double total = 0;
+        for (Criterion criterion : Criterion.values()) {
+            total += subScores.get(criterion) * weights.get(criterion);
+        }
 
         return BigDecimal.valueOf(total)
                 .setScale(1, RoundingMode.HALF_UP)
                 .doubleValue();
+    }
+
+    private Map<Criterion, Double> scoreEachCriterion(Car car, UserPreferences prefs) {
+        Map<Criterion, Double> scores = new EnumMap<>(Criterion.class);
+        scores.put(Criterion.BUDGET, scoreBudgetFit(car, prefs));
+        scores.put(Criterion.FUEL_ECONOMY, scoreFuelEconomy(car, prefs));
+        scores.put(Criterion.PERFORMANCE, scorePerformance(car, prefs));
+        scores.put(Criterion.DRIVETRAIN_TRANSMISSION, scoreDrivetrainTransmission(car, prefs));
+        scores.put(Criterion.USE_CASE, useCaseScorer.scoreForAllUseCases(
+                car, prefs.getPrimaryUseCase(), prefs.getSecondaryUseCases()));
+        scores.put(Criterion.RELIABILITY, (double) car.getReliabilityScore());
+        scores.put(Criterion.AFTERMARKET, scoreAftermarket(car, prefs));
+        return scores;
     }
 
     /**
@@ -105,15 +106,23 @@ public class RecommendationScorer {
         return clamp(70.0 * actual / preferredMin);
     }
 
+    /**
+     * Performance:
+     * <ul>
+     *   <li>no preferred range -> horsepower scaled from 100 hp (0) to 500 hp (100), like the
+     *       MPG scale for fuel economy, so a performance rating can tell cars apart</li>
+     *   <li>preferred range -> 100 inside it, proportional falloff outside it</li>
+     * </ul>
+     */
     private double scorePerformance(Car car, UserPreferences prefs) {
         Integer minHp = prefs.getPreferredMinHorsepower();
         Integer maxHp = prefs.getPreferredMaxHorsepower();
+        int hp = car.getHorsepower();
 
         if (minHp == null && maxHp == null) {
-            return 70;
+            return clamp((hp - 100) * 100.0 / (500 - 100));
         }
 
-        int hp = car.getHorsepower();
         if (minHp != null && maxHp != null) {
             if (hp >= minHp && hp <= maxHp) {
                 return 100;

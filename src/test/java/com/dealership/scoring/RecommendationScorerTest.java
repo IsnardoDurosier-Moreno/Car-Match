@@ -5,6 +5,7 @@ import com.dealership.model.Car;
 import com.dealership.model.Drivetrain;
 import com.dealership.model.Transmission;
 import com.dealership.model.VehicleCondition;
+import com.dealership.preference.Criterion;
 import com.dealership.preference.UserPreferences;
 import com.dealership.preference.VehicleUseCase;
 import org.junit.jupiter.api.BeforeEach;
@@ -158,5 +159,45 @@ class RecommendationScorerTest {
         double weak = scorer.score(civicWith(37, 150), prefs);
 
         assertEquals(3.75, strong - weak, 0.11);
+    }
+
+    @Test
+    void performanceOnlyRatingScoresByHorsepower() {
+        // Performance rated 10, everything else 0, no preferred horsepower range.
+        // The total is then just the performance sub-score on the 100-500 hp scale:
+        //   158 hp -> (158 - 100) / 400 * 100 = 14.5
+        //   480 hp -> (480 - 100) / 400 * 100 = 95.0
+        UserPreferences.Builder builder = UserPreferences.builder()
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING);
+        for (Criterion c : Criterion.values()) {
+            builder.importance(c, 0);
+        }
+        UserPreferences prefs = builder.importance(Criterion.PERFORMANCE, 10).build();
+
+        assertEquals(14.5, scorer.score(civicWith(37, 158), prefs), 0.05);
+        assertEquals(95.0, scorer.score(civicWith(37, 480), prefs), 0.05);
+    }
+
+    @Test
+    void raisingPerformanceImportanceFavorsThePowerfulCar() {
+        // Same two cars, default ratings vs performance raised to 10.
+        // The 480 hp car's lead should grow when performance matters more.
+        UserPreferences defaults = UserPreferences.builder()
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+        UserPreferences performanceFan = UserPreferences.builder()
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .importance(Criterion.PERFORMANCE, 10)
+                .build();
+
+        double leadWithDefaults = scorer.score(civicWith(37, 480), defaults)
+                - scorer.score(civicWith(37, 158), defaults);
+        double leadForFan = scorer.score(civicWith(37, 480), performanceFan)
+                - scorer.score(civicWith(37, 158), performanceFan);
+
+        assertTrue(leadForFan > leadWithDefaults);
     }
 }

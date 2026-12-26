@@ -7,7 +7,9 @@ import com.dealership.model.VehicleCondition;
 
 import java.math.BigDecimal;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -23,6 +25,9 @@ import java.util.Set;
  * </ul>
  * A criterion can have both, e.g. "must be at least 20 mpg, ideally 30":
  * requiredMinMpg = 20, preferredMinMpg = 30. Null / empty means "no constraint".
+ * <p>
+ * <b>importance</b>: how much each {@link Criterion} matters to the user (0-10, 0 = don't care).
+ * Only criteria the user actually rated are stored; the scorer uses defaults for the rest.
  */
 public class UserPreferences {
 
@@ -56,6 +61,9 @@ public class UserPreferences {
     private final VehicleUseCase primaryUseCase;
     private final Set<VehicleUseCase> secondaryUseCases;
 
+    // Importance ratings (0-10) the user explicitly gave
+    private final Map<Criterion, Integer> importance;
+
     private UserPreferences(Builder builder) {
         this.budgetMax = builder.budgetMax;
         this.requiredBudgetMin = builder.requiredBudgetMin;
@@ -75,6 +83,7 @@ public class UserPreferences {
         this.preferredMaxHorsepower = builder.preferredMaxHorsepower;
         this.primaryUseCase = builder.primaryUseCase;
         this.secondaryUseCases = copyOf(builder.secondaryUseCases);
+        this.importance = Collections.unmodifiableMap(new EnumMap<>(builder.importance));
     }
 
     /** Defensive, unmodifiable copy; null becomes an empty set ("no constraint"). */
@@ -156,6 +165,11 @@ public class UserPreferences {
         return secondaryUseCases;
     }
 
+    /** The ratings the user explicitly gave. Criteria not in the map were not rated. */
+    public Map<Criterion, Integer> getImportance() {
+        return importance;
+    }
+
     public static Builder builder() {
         return new Builder();
     }
@@ -179,6 +193,23 @@ public class UserPreferences {
         private Integer preferredMaxHorsepower;
         private VehicleUseCase primaryUseCase;
         private Set<VehicleUseCase> secondaryUseCases;
+        private final Map<Criterion, Integer> importance = new EnumMap<>(Criterion.class);
+
+        /**
+         * How important a criterion is, from 0 (don't care) to 10 (most important).
+         * Calling it again for the same criterion replaces the earlier rating.
+         */
+        public Builder importance(Criterion criterion, int rating) {
+            if (criterion == null) {
+                throw new IllegalArgumentException("Criterion is required");
+            }
+            if (rating < 0 || rating > 10) {
+                throw new IllegalArgumentException(
+                        "Importance for " + criterion + " must be 0-10, was " + rating);
+            }
+            importance.put(criterion, rating);
+            return this;
+        }
 
         public Builder budgetMax(BigDecimal budgetMax) {
             this.budgetMax = budgetMax;

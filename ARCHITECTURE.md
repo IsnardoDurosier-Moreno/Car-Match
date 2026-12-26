@@ -50,6 +50,12 @@ Entry points: `Main` (console demo, no Spring) and `CarDealershipApplication` (S
    documented on `UserPreferences`.
 7. **One price rule.** `Car.getEffectivePrice(currentYear)` is the only place price is decided
    (MSRP if new, used value otherwise). Filter and scorer both call it.
+8. **User-weighted scoring.** Each `Criterion` gets a 0–100 sub-score. Users rate criteria 0–10;
+   `ScoringWeights` normalizes ratings into weights that sum to 1 (weight = rating / total), so the
+   final score stays 0–100 and only relative importance matters. Unrated criteria use defaults
+   equal to the original fixed weights.
+9. **Dealership policy is separate from user preferences.** `DealershipPolicy` (e.g. no Tesla) applies
+   to everyone through the `ExcludedMakesCarRepository` decorator, so every route to a car obeys it.
 
 ## Assumptions
 
