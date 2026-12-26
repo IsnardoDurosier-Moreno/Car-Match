@@ -16,6 +16,6 @@ Rule: work happens in the plain-Java core (model, filter, scoring, service) thro
 | 4 | Backend architecture | Input validation (e.g. budgetMin ≤ budgetMax); exception handling (400 vs 500); service-layer tests |
 | 5 | Vehicle data import (ETL) | Research data sources (e.g. fueleconomy.gov, NHTSA vPIC, commercial APIs) and their terms; decide how to source or replace fields with no free source (reliability, aftermarket support, used value); importer that fetches → transforms to our schema → loads into PostgreSQL on a schedule/on demand (never per user request); `CarSeedData` kept as fixed test data |
 | 6 | REST API (Spring Boot) | Explain the existing Spring code: dependency injection, `@Bean`, controllers, DTOs, MockMvc tests |
-| 7 | Users and saved data | User, preference-profile, and saved-vehicle tables; transactions |
+| 7 | Users and saved data | User, preference-profile, and saved-vehicle tables; transactions; versioned schema migrations (e.g. Flyway), since user data can't be dropped and reloaded |
 | 8 | Frontend | No frontend exists yet; build questionnaire, results, comparison, and detail pages |
 | 9 | Refinement | Performance, methodology improvements, deployment |

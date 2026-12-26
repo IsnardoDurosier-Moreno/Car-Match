@@ -18,6 +18,10 @@ mvn test
 
 `JdbcCarRepositoryTest` uses Testcontainers and needs Docker running. Without Docker, that test fails and the rest of the suite still runs.
 
+`SchemaTest` checks the database constraints against a local PostgreSQL server, using `DB_URL`, `DB_USER`, and `DB_PASSWORD` (same defaults as the app). It creates and drops its own `car_dealership_test` database and never touches your data. Without a reachable server it is skipped.
+
+After `schema.sql` changes, rebuild a local database with `src/main/resources/db/reset.sql` (development only: drops all tables), then rerun `schema.sql`, `seed_makes.sql`, and `seed_cars.sql`.
+
 See also [ROADMAP.md](ROADMAP.md), [PROGRESS.md](PROGRESS.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [SCORING.md](SCORING.md) (how match percentages are calculated).
 
 ### CLI demo (Phase 1)

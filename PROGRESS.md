@@ -2,8 +2,8 @@
 
 ## Current status
 
-- **Stage:** 1 (Recommendation engine) complete. Next: Stage 2 (SQL and database design).
-- **Branch:** `stage-1-methodology` (explanations PR #6 merged)
+- **Stage:** 2 (SQL and database design), in progress. Stages 0-1 complete.
+- **Branch:** `stage-2-schema` (methodology PR #7 merged)
 
 ## Stage progress
 
@@ -13,7 +13,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 |---|---|---|
 | 0 | Setup | 100% |
 | 1 | Recommendation engine | **100%** (10 of 10) |
-| 2 | SQL and database design | 0% |
+| 2 | SQL and database design | **60%** (6 of 10) |
 | 3 | JDBC | 0% |
 | 4 | Backend architecture | 0% |
 | 5 | Vehicle data import (ETL) | 0% |
@@ -34,6 +34,21 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 - [x] Recommendation explanations (issue #2)
 - [x] Scoring methodology documented ([SCORING.md](SCORING.md))
 
+### Stage 2 checklist
+Work order: item 1; then one PR for items 2-5 and 8; then 6-7; then 9-10.
+- [x] 1. Local PostgreSQL 16 (16.16) installed; `car_dealership` database created; schema and seeds loaded with `psql`
+- [x] 2. Rerunnable schema: running the scripts twice changes nothing and errors on nothing (issue #9)
+- [x] 3. Unique trims: re-seeding can't duplicate cars (issue #9)
+- [x] 4. Enum CHECKs: invalid body style / drivetrain / transmission rejected by the database (issue #11)
+- [x] 5. Model-year range that doesn't expire (issue #10)
+- [ ] 6. Catalogue vs listing decided, documented, reflected in schema if needed (issue #8 carry-over)
+- [ ] 7. Single source of seed data for in-memory and database (issue #13)
+- [x] 8. Schema tests run by `mvn test` against real PostgreSQL
+- [ ] 9. JOIN practice: user writes the queries, Claude reviews
+- [ ] 10. Database design documented in ARCHITECTURE.md (diagram, tables, constraints)
+
+Deferred: consistent car IDs / `findById("c001")` (Stage 3); real towing capacity and MPGe vs MPG, issue #12 (Stage 5).
+
 ## Decisions
 
 | Date | Decision |
@@ -42,6 +57,11 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 2026-12-21 | This repository (`Car-Dealership`) is canonical. `d:\Coding\CarMatch` is an older flattened copy with unresolved merge-conflict markers in 22 files; left untouched for now. |
 | 2026-12-21 | Database remains PostgreSQL. |
 | 2026-12-25 | MPG ranking: keep "one job per field" (API `minMpg` = required only). Tesla rank jump is a data problem (issue #12). |
+| 2026-12-26 | PostgreSQL installed natively (option A) rather than Docker or embedded Postgres, for hands-on `psql` practice. Password lives in the user-level `DB_PASSWORD` environment variable, never in code. |
+| 2026-12-26 | Allowed column values enforced with `CHECK (... IN (...))` matching the Java enums, not PostgreSQL `ENUM` types or lookup tables (simple, readable; the ROADMAP names CHECKs). |
+| 2026-12-26 | Model year: `1990 <= year <= EXTRACT(YEAR FROM CURRENT_DATE) + 1`. Next year's models are sold this year; the bound only grows, so existing rows never become invalid. |
+| 2026-12-26 | `schema.sql` stays a build-from-scratch definition (`IF NOT EXISTS`); after schema changes, local databases are rebuilt with `reset.sql`. Versioned migrations (e.g. Flyway) deferred to Stage 7, when user data can't be reloaded. |
+| 2026-12-26 | Leaning: `Car` is a **catalogue entry** (a kind of car: make/model/year/trim, specs, MSRP, typical used value), not an inventory listing (one physical vehicle with mileage/VIN). Formal decision in Stage 2 item 6. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
 ## Stage 0 checklist
@@ -80,9 +100,9 @@ Numbers are referenced in later work. Check off when resolved.
 - [ ] 8. New/used decided by hardcoded `year >= 2024` in `Car.isNewModelYear`; unclear whether `Car` is a catalogue entry or an inventory listing.
 
 ### Database
-- [ ] 9. `schema.sql` not rerunnable (`CREATE INDEX` without `IF NOT EXISTS`); `trims` lacks `UNIQUE(model_year_id, trim_name)`, so re-seeding duplicates cars.
-- [ ] 10. `CHECK (year <= 2026)` rejects 2027 model years.
-- [ ] 11. Enum columns (`body_style`, `drivetrain`, `transmission`) are free text; bad values throw `IllegalArgumentException` from `CarRowMapper`.
+- [x] 9. `schema.sql` not rerunnable (`CREATE INDEX` without `IF NOT EXISTS`); `trims` lacks `UNIQUE(model_year_id, trim_name)`, so re-seeding duplicates cars.
+- [x] 10. `CHECK (year <= 2026)` rejects 2027 model years.
+- [x] 11. Enum columns (`body_style`, `drivetrain`, `transmission`) are free text; bad values throw `IllegalArgumentException` from `CarRowMapper`.
 - [ ] 12. Towing uses `cargo_capacity_lbs`; Tesla "mpg" is MPGe (mixed units).
 - [ ] 13. Two data sources (44 cars in `CarSeedData`, 10 in `seed_cars.sql`) with different ID formats; JDBC `findById("c001")` causes `NumberFormatException` (HTTP 500).
 
@@ -244,3 +264,28 @@ Single price rule, requirements vs preferences, range-based budget, importance w
 scores), reliability counted once, per-criterion breakdown, explanations, exact-value tests, and SCORING.md.
 Test suite grew from 19 to 76 tests. Carried forward: catalogue-vs-listing (Stage 2); breakdown/explanations/ratings
 in the API (Stage 6); shopper scoring page (Stage 8); limitations in SCORING.md section 10 (Stage 9).
+
+### 2026-12-26 (Stage 2 start, branch `stage-2-schema`)
+- Stage 1 final: 100%. Stage 2 checklist (10 items) approved.
+- Installed PostgreSQL 16.16 via winget (interactive EDB installer; service `postgresql-x64-16`, automatic, port 5432;
+  `C:\Program Files\PostgreSQL\16\bin` added to user PATH). User set `DB_PASSWORD` themselves.
+- User created `car_dealership`, loaded schema + seeds with `psql`, ran a 5-table JOIN (10 rows; includes a 1998 Camry
+  and a Tesla Model 3 that are not in `CarSeedData`, showing issue #13), and reproduced issue #9: rerunning
+  `schema.sql` fails on every `CREATE INDEX` ("relation ... already exists").
+
+### 2026-12-26 (branch `stage-2-schema`: items 2-5 and 8)
+- `schema.sql`: `CREATE INDEX IF NOT EXISTS`; `UNIQUE (model_year_id, trim_name)` on `trims` (so the seeds'
+  `ON CONFLICT DO NOTHING` finally has something to conflict on); CHECKs on `body_style` (10 values), `drivetrain` (4),
+  `transmission` (4) matching the Java enums; model year `1990 .. current year + 1`. Header explains why
+  `IF NOT EXISTS` can't add constraints to an existing table.
+- New `reset.sql` (dev only): drops all six tables so a local database can be rebuilt after schema changes.
+- New `SchemaTest` (7 tests) against real PostgreSQL. Uses DB_URL/DB_USER/DB_PASSWORD (app defaults); drops and
+  recreates its own `car_dealership_test` database each run; each test rolls back; rejections checked by SQLSTATE
+  (23505 unique, 23514 check). Skips (not fails) when no server is reachable.
+  Verified three ways: 7/7 pass on the new schema; 6/7 fail on the old schema (the 1990 bound was already right);
+  7/7 skipped with a wrong password.
+- `mvn test`: 83 tests, 82 pass; the only error is the Docker-only `JdbcCarRepositoryTest`.
+- Found for Stage 3: `JdbcCarRepositoryTest.splitStatements` drops any chunk starting with a `--` comment line,
+  silently skipping `CREATE TABLE makes` and the first insert of each car. Not fixed here (that test can't run without Docker).
+- Environment note: VS Code sessions started before `DB_PASSWORD` was set don't see it; `mvn test` from such a terminal
+  skips `SchemaTest`. Open a new terminal (or fully restart VS Code) to pick it up.
