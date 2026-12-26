@@ -29,6 +29,11 @@ public class RecommendationScorer {
         this.currentYear = currentYear;
     }
 
+    /** The year used to decide new vs used pricing. */
+    public int currentYear() {
+        return currentYear;
+    }
+
     /**
      * Weighted sum of the per-criterion sub-scores (each 0-100). Weights come from the
      * user's importance ratings (see ScoringWeights), so the result is also 0-100.

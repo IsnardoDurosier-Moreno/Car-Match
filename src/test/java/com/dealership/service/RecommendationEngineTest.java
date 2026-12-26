@@ -106,6 +106,24 @@ class RecommendationEngineTest {
     }
 
     @Test
+    void everyRecommendationCarriesAnExplanation() {
+        UserPreferences prefs = UserPreferences.builder()
+                .preferredBudgetMin(BigDecimal.valueOf(15000))
+                .budgetMax(BigDecimal.valueOf(35000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
+        List<CarRecommendation> results = engine.recommend(prefs);
+
+        assertFalse(results.isEmpty());
+        for (CarRecommendation rec : results) {
+            assertTrue(rec.getExplanation() != null);
+        }
+        // The best match should have at least one thing going for it.
+        assertFalse(results.get(0).getExplanation().strengths().isEmpty());
+    }
+
+    @Test
     void topRecommendationHasAllRequiredFields() {
         UserPreferences prefs = UserPreferences.builder()
                 .preferredBudgetMin(BigDecimal.valueOf(15000))

@@ -3,7 +3,7 @@
 ## Current status
 
 - **Stage:** 1 (Recommendation engine), in progress. Stage 0 complete.
-- **Branch:** `stage-1-score-breakdown` (meaningful-scores PR #4 merged)
+- **Branch:** `stage-1-explanations` (score-breakdown PR #5 merged)
 
 ## Stage progress
 
@@ -12,7 +12,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | Stage | Focus | Progress |
 |---|---|---|
 | 0 | Setup | 100% |
-| 1 | Recommendation engine | **80%** (8 of 10) |
+| 1 | Recommendation engine | **90%** (9 of 10) |
 | 2 | SQL and database design | 0% |
 | 3 | JDBC | 0% |
 | 4 | Backend architecture | 0% |
@@ -31,7 +31,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 - [x] Criteria with nothing to measure don't inflate or distort scores (issue #4)
 - [x] Reliability counted once (issue #5)
 - [x] Per-criterion score breakdown returned with each recommendation
-- [ ] Recommendation explanations (issue #2)
+- [x] Recommendation explanations (issue #2)
 - [ ] Scoring methodology documented
 
 ## Decisions
@@ -71,7 +71,7 @@ Numbers are referenced in later work. Check off when resolved.
 
 ### Recommendation engine
 - [x] 1. No user importance weights; `ScoringWeights.defaults()` is fixed.
-- [ ] 2. No explanations; sub-scores are computed then discarded in `RecommendationScorer.score`. (Sub-scores now kept in `ScoreBreakdown`; explanations still to do.)
+- [x] 2. No explanations; sub-scores are computed then discarded in `RecommendationScorer.score`. (Sub-scores kept in `ScoreBreakdown`; explanations from `RecommendationExplainer`.)
 - [x] 3. Requirements and preferences conflated: `preferredDrivetrains`/`preferredTransmissions` are hard filters in `CarFilter`, so the scorer's mismatch branch (30) and the over-budget branch are unreachable.
 - [x] 4. Neutral defaults (70 performance, 75 drivetrain) inflate the match percentage when the user states no preference.
 - [x] 5. Reliability counted twice (own 10% weight and inside `DAILY_DRIVING` use-case score).
@@ -211,3 +211,20 @@ Numbers are referenced in later work. Check off when resolved.
   that every recommendation carries a matching breakdown. `mvn test`: 65/66 (Docker test only).
 - Follow-ups: breakdown not in the REST response yet (Stage 6). `model.CarRecommendation` now imports
   `scoring.ScoreBreakdown` while `scoring` imports `model.Car` (a package cycle); revisit in Stage 4.
+
+### 2026-12-26 (branch `stage-1-explanations`)
+- Issue #2 resolved: new `explanation` package. `RecommendationExplainer.explain(car, prefs, breakdown)` returns an
+  `Explanation` (record: `strengths`, `drawbacks`) built only from the breakdown, so scoring stays pure math.
+- Rules (named constants): only criteria with weight > 0; strength = sub-score >= 80, up to 3, most points earned
+  first; drawback = sub-score < 60, up to 2, most points lost first (points lost = (100 - sub-score) x weight).
+  60-79 is "fine" and not mentioned. Each car is explained against the user's preferences, not other cars.
+- One sentence template per criterion using the car's real figures (e.g. "Priced at $22,000, inside your
+  $20,000-$40,000 range", "FWD is one of your preferred drivetrains"). Slightly-out-of-range values that still score
+  as strengths read "just under/over" rather than as a complaint. ASCII hyphen used (en dash broke the Windows console).
+- The explainer uses the scorer's year (`RecommendationScorer.currentYear()`) so stated prices match scored prices.
+  `CarRecommendation` gains `getExplanation()`; the engine's 3-argument constructor (used by `AppConfig`) is unchanged.
+- `Main` prints `+` strengths and `-` drawbacks under each car. Ranking unchanged.
+- Tests: `RecommendationExplainerTest` (ordering and limits, weight 0 ignored, 80/60 boundaries, every sentence
+  template, new-car price uses MSRP) and an engine test. `mvn test`: 75/76 (Docker test only).
+- Not done (by decision): comparisons between cars (Stage 8 comparison page); a "not considered" list;
+  only the primary use case is named. Explanations not in the REST response yet (Stage 6).

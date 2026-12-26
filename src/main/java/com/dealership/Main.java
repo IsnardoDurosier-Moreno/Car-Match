@@ -75,6 +75,13 @@ public class Main {
                         score.weight(),
                         score.contribution());
             }
+
+            for (String strength : rec.getExplanation().strengths()) {
+                System.out.println("    + " + strength);
+            }
+            for (String drawback : rec.getExplanation().drawbacks()) {
+                System.out.println("    - " + drawback);
+            }
             System.out.println();
         }
     }

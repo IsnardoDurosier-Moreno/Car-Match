@@ -60,6 +60,8 @@ Entry points: `Main` (console demo, no Spring) and `CarDealershipApplication` (S
    applicable criterion) and attached to each `CarRecommendation`; only the total is rounded.
 9. **Dealership policy is separate from user preferences.** `DealershipPolicy` (e.g. no Tesla) applies
    to everyone through the `ExcludedMakesCarRepository` decorator, so every route to a car obeys it.
+10. **Calculation is separate from presentation.** `RecommendationExplainer` reads a `ScoreBreakdown` and writes
+    plain-language strengths and drawbacks; it never changes a score. Wording can change without touching scoring.
 
 ## Assumptions
 
