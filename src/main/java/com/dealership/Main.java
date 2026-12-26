@@ -11,6 +11,7 @@ import com.dealership.preference.VehicleUseCase;
 import com.dealership.policy.DealershipPolicy;
 import com.dealership.repository.ExcludedMakesCarRepository;
 import com.dealership.repository.InMemoryCarRepository;
+import com.dealership.scoring.CriterionScore;
 import com.dealership.service.RecommendationEngine;
 
 import java.math.BigDecimal;
@@ -60,11 +61,21 @@ public class Main {
                     car.getMpgCombined(), 
                     car.getReliabilityScore());
                     
-            System.out.printf("    Drivetrain: %s | %d-cyl | %s | Aftermarket: %d/100%n%n",
-                    car.getDrivetrain(), 
-                    car.getEngineCylinders(), 
+            System.out.printf("    Drivetrain: %s | %d-cyl | %s | Aftermarket: %d/100%n",
+                    car.getDrivetrain(),
+                    car.getEngineCylinders(),
                     car.getTransmission(),
                     car.getAftermarketSupport());
+
+            System.out.println("    Score breakdown (sub-score x weight = points):");
+            for (CriterionScore score : rec.getBreakdown().criteria()) {
+                System.out.printf("      %-24s %5.1f x %.3f = %5.1f%n",
+                        score.criterion(),
+                        score.subScore(),
+                        score.weight(),
+                        score.contribution());
+            }
+            System.out.println();
         }
     }
 }

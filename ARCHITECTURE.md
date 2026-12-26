@@ -56,6 +56,8 @@ Entry points: `Main` (console demo, no Spring) and `CarDealershipApplication` (S
    equal to the original fixed weights. A criterion counts only if it can tell cars apart for this
    user (e.g. drivetrain needs a drivetrain preference); otherwise it gets weight 0 and the rest are
    rescaled. Each attribute should be counted once (reliability only via RELIABILITY).
+   The per-criterion detail is kept in a `ScoreBreakdown` (sub-score, weight, contribution per
+   applicable criterion) and attached to each `CarRecommendation`; only the total is rounded.
 9. **Dealership policy is separate from user preferences.** `DealershipPolicy` (e.g. no Tesla) applies
    to everyone through the `ExcludedMakesCarRepository` decorator, so every route to a car obeys it.
 
