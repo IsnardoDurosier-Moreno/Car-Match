@@ -18,7 +18,7 @@ mvn test
 
 `JdbcCarRepositoryTest` uses Testcontainers and needs Docker running. Without Docker, that test fails and the rest of the suite still runs.
 
-See also [ROADMAP.md](ROADMAP.md), [PROGRESS.md](PROGRESS.md), and [ARCHITECTURE.md](ARCHITECTURE.md).
+See also [ROADMAP.md](ROADMAP.md), [PROGRESS.md](PROGRESS.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [SCORING.md](SCORING.md) (how match percentages are calculated).
 
 ### CLI demo (Phase 1)
 

@@ -1,0 +1,264 @@
+# CarMatch Scoring Methodology
+
+How a car's **match percentage** is calculated, precisely enough to recompute it by hand.
+Every formula and constant here is taken from the code; section 11 maps each one to its class and test.
+If this document and the code disagree, treat it as a bug in one of them.
+
+## How we score your matches (summary)
+
+1. Cars that break any of your hard requirements (too expensive, wrong body style, too few seats, and so on)
+   are removed before anything is scored. A great car you can't use never shows up.
+2. Each remaining car is scored from 0 to 100 on up to seven criteria: budget fit, fuel economy, performance,
+   drivetrain/transmission, fit for your use case, reliability, and aftermarket support.
+3. You rate how much each criterion matters (0–10). Those ratings become weights that add up to 100%, so only
+   their relative size matters. A criterion that can't tell cars apart for you is left out.
+4. The match percentage is the weighted average of the criterion scores. Cars are listed from highest to lowest.
+5. Each match comes with its biggest strengths and drawbacks, chosen from the same numbers.
+
+---
+
+## 1. Pipeline
+
+```
+UserPreferences
+      │
+CarRepository ──► ExcludedMakesCarRepository ──► CarFilter ──► RecommendationScorer ──► sort ──► RecommendationExplainer
+(InMemory | JDBC)  (dealership policy)            (requirements)  (ScoreBreakdown)        + rank   (strengths/drawbacks)
+```
+
+`RecommendationEngine.recommend` runs this. Output: a list of `CarRecommendation` (car, rank,
+`ScoreBreakdown`, `Explanation`), highest match percentage first.
+
+**One price rule.** Everywhere a price is needed, it is `Car.getEffectivePrice(currentYear)`: the MSRP if the car
+is new, otherwise its used market value. A car is new when `currentYear - modelYear < 1` (this year's model or
+later). Filter, scorer, and explainer all use the same `currentYear`.
+
+## 2. Requirements (pass/fail)
+
+A car is scored only if it passes **every** rule below. Requirements never affect the score of a car that passes.
+
+| Rule | Passes when | Unset means |
+|---|---|---|
+| Dealership policy | make is not in `DealershipPolicy.EXCLUDED_MAKES` (`Tesla`), case-insensitive | always applies |
+| `budgetMax` (mandatory) | effective price ≤ `budgetMax` | — (must be set) |
+| `requiredBudgetMin` | effective price ≥ `requiredBudgetMin` | no minimum |
+| `vehicleTypes` | body style is in the set | any body style |
+| `minPassengers` | seating capacity ≥ `minPassengers` | default 2 |
+| `condition` | `NEW`: car is new; `USED`: car is not new; `EITHER`: always | default `EITHER` |
+| `requiredDrivetrains` | drivetrain is in the set | any drivetrain |
+| `requiredTransmissions` | transmission is in the set | any transmission |
+| `requiredMinMpg` | combined MPG ≥ value | no minimum |
+| `requiredMinHorsepower` / `requiredMaxHorsepower` | horsepower within the bound(s) | no bound |
+
+`primaryUseCase` must also be set (it is scored, not filtered). Combined MPG = `(city + highway) / 2`, integer division.
+
+Several things can be both a requirement and a preference ("at least 20 mpg, ideally 30"):
+`requiredMinMpg = 20`, `preferredMinMpg = 30`. The `required*` field filters; the `preferred*` field scores.
+
+## 3. Importance ratings and weights
+
+### 3.1 Ratings
+The user may rate each of the 7 criteria from 0 (don't care) to 10. Unrated criteria use these defaults
+(`ScoringWeights.DEFAULT_IMPORTANCE`, the original fixed weights × 40):
+
+| Criterion | Default rating | Default weight (all 7 applicable) |
+|---|---|---|
+| BUDGET | 8 | 0.20 |
+| FUEL_ECONOMY | 6 | 0.15 |
+| PERFORMANCE | 6 | 0.15 |
+| DRIVETRAIN_TRANSMISSION | 4 | 0.10 |
+| USE_CASE | 10 | 0.25 |
+| RELIABILITY | 4 | 0.10 |
+| AFTERMARKET | 2 | 0.05 |
+| **Total** | **40** | **1.00** |
+
+### 3.2 Applicability: which criteria count for this user
+A criterion is scored only if it can tell cars apart for this user (`RecommendationScorer.applicableCriteria`):
+
+| Criterion | Applicable when |
+|---|---|
+| DRIVETRAIN_TRANSMISSION | the user set `preferredDrivetrains` or `preferredTransmissions` |
+| PERFORMANCE | the user **explicitly** rated it above 0, or set `preferredMinHorsepower` / `preferredMaxHorsepower` |
+| all others | always |
+
+Without this rule, a user with no drivetrain preference would give every car the same drivetrain score, which only
+pulls every match toward that constant. Note that PERFORMANCE's default rating (6) is used only when a horsepower
+range makes it applicable; a user who never mentions power is not scored on it.
+
+### 3.3 Weights
+```
+weight(c) = rating(c) / Σ rating(a)   for applicable criteria a
+weight(c) = 0                          for non-applicable criteria
+```
+Weights of the applicable criteria sum to 1, so the final score stays on 0–100 and only relative ratings matter
+(rating everything 10 equals rating everything 5). A rating of 0 on an applicable criterion gives it weight 0.
+
+**Fallback:** if every applicable rating is 0 there is nothing to divide by, so the default ratings are used
+for the applicable criteria instead.
+
+## 4. The seven criteria (sub-scores, each 0–100)
+
+All sub-scores are clamped to [0, 100]. `price` means the effective price (section 1).
+
+### 4.1 BUDGET: `scoreBudgetFit`
+Uses the preferred range [`preferredBudgetMin`, `budgetMax`].
+
+| Case | Sub-score |
+|---|---|
+| price > `budgetMax` | 0 (unreachable after filtering; kept so the scorer is safe on its own) |
+| no `preferredBudgetMin`, or price ≥ it | 100 |
+| price < `preferredBudgetMin` | 100 × price / `preferredBudgetMin` |
+
+Example: preferred minimum $20,000, price $15,000 → 75.
+
+### 4.2 FUEL_ECONOMY: `scoreFuelEconomy`
+| Case | Sub-score |
+|---|---|
+| no `preferredMinMpg` | (mpg − 15) / (60 − 15) × 100 |
+| mpg ≥ `preferredMinMpg` | 70 + 2 × (mpg − preferred) |
+| mpg < `preferredMinMpg` | 70 × mpg / preferred |
+
+Example: preferred 30. At 30 mpg → 70; at 35 → 80; at 29 → 67.7. A car that meets the preference always beats
+one that misses it.
+
+### 4.3 PERFORMANCE: `scorePerformance` (only if applicable)
+| Case | Sub-score |
+|---|---|
+| no preferred range (user rated it) | (hp − 100) / (500 − 100) × 100 |
+| inside the range (min and/or max) | 100 |
+| below `preferredMinHorsepower` | 100 × hp / min |
+| above `preferredMaxHorsepower` | 100 − (hp − max) / max × 100 |
+
+Example: preferred minimum 200 hp, car 150 hp → 75.
+
+### 4.4 DRIVETRAIN_TRANSMISSION: `scoreDrivetrainTransmission` (only if applicable)
+Each stated preference is one factor: 100 if the car matches, 30 if not. The sub-score is the average of the
+factors present. Example: prefers AWD and CVT, car is FWD with CVT → (30 + 100) / 2 = 65.
+
+### 4.5 USE_CASE: `UseCaseScorer.scoreForAllUseCases`
+```
+use case score = (score(primary) × 1 + Σ score(secondary) × 0.5) / (1 + 0.5 × number of secondaries)
+```
+Each use case's own score is the plain average of its components (section 5).
+
+### 4.6 RELIABILITY
+The car's `reliabilityScore` (0–100), unchanged. Reliability counts **only** here, not inside any use-case score.
+
+### 4.7 AFTERMARKET: `scoreAftermarket`
+The car's `aftermarketSupport` (0–100). If the primary use case is PROJECT, RACE, or SHOW_CAR it is multiplied by
+1.15 (capped at 100).
+
+## 5. Use-case scores
+
+Each use case averages its components equally. "Scaled a→b" means `(value − a) / (b − a) × 100`, clamped to 0–100.
+A "match/else" component scores the first number if the car is in the listed set, otherwise the second.
+
+| Use case | Components |
+|---|---|
+| DAILY_DRIVING | combined MPG scaled 20→50; body SEDAN/HATCHBACK/CROSSOVER 70, else 40 |
+| PROJECT | aftermarket support; RWD 85, else 50; body COUPE/CONVERTIBLE/HATCHBACK 75, else 40 |
+| RACE | horsepower scaled 200→600; body COUPE/CONVERTIBLE 80, else 40; transmission MANUAL/DCT 90, else 50 |
+| TRACK | horsepower scaled 250→550; RWD 90, else 70; transmission MANUAL/DCT 85, else 50 |
+| SHOW_CAR | aftermarket support; body COUPE/CONVERTIBLE 85, else 40; discontinued make 75, else 55 |
+| TOWING | cargo capacity scaled 3,000→12,000 lbs; body TRUCK/SUV 90, else 40; drivetrain 4WD/AWD 85, else 45 |
+| STORAGE | 100 − used market value scaled $3,000→$30,000; constant 60 |
+| HAULING | cargo capacity scaled 2,000→8,000 lbs; seats scaled 5→15; body VAN/MINIVAN/TRUCK/SUV 85, else 40 |
+
+Because "match" values are below 100, most use cases have a ceiling. For example, DAILY_DRIVING tops out at
+(100 + 70) / 2 = 85.
+
+## 6. Final score, rounding, ranking
+
+```
+match % = Σ subScore(c) × weight(c)   over applicable criteria
+```
+Each term is the criterion's **contribution**; `ScoreBreakdown` keeps every sub-score, weight, and contribution at
+full precision. Only the total is rounded: to 1 decimal place, half-up (`BigDecimal`, `RoundingMode.HALF_UP`).
+
+Cars are sorted by the rounded match percentage, highest first, and ranked 1, 2, 3… The sort is stable, so cars with
+equal percentages keep the order the repository returned them in.
+
+## 7. Worked examples
+
+### 7.1 Default ratings: the `Main` demo
+User: `preferredBudgetMin` $20,000, `budgetMax` $40,000, preferred drivetrains FWD/AWD, primary use case
+DAILY_DRIVING, no importance ratings. Car: 2024 Honda Civic in 2026 (used), $22,000 used value, 37 mpg combined,
+sedan, FWD, reliability 88, aftermarket 72.
+
+**Applicable:** all except PERFORMANCE (not rated, no horsepower range). Rating total = 8 + 6 + 4 + 10 + 4 + 2 = 34.
+
+| Criterion | Sub-score | Weight | Contribution |
+|---|---|---|---|
+| BUDGET | $22,000 is in [$20,000, $40,000] → 100 | 8/34 = 0.235 | 23.53 |
+| FUEL_ECONOMY | no preference: (37 − 15) / 45 × 100 = 48.89 | 6/34 = 0.176 | 8.63 |
+| DRIVETRAIN_TRANSMISSION | FWD is preferred → 100 | 4/34 = 0.118 | 11.76 |
+| USE_CASE | DAILY_DRIVING: avg((37 − 20) / 30 × 100 = 56.67, sedan 70) = 63.33 | 10/34 = 0.294 | 18.63 |
+| RELIABILITY | 88 | 4/34 = 0.118 | 10.35 |
+| AFTERMARKET | 72 (no boost for daily driving) | 2/34 = 0.059 | 4.24 |
+| **Total** | | **1.000** | **77.14 → 77.1%** |
+
+Explanation (section 8): strengths are budget (23.5 points), drivetrain (11.8), and reliability (10.4); use case
+(63.3) and aftermarket (72) are "fine". The one drawback is fuel economy (48.9; points lost (100 − 48.9) × 0.176 = 9.0).
+This matches the `Main` output.
+
+### 7.2 Custom ratings: checked by a unit test
+`ScoreBreakdownTest.exactBreakdownForAKnownCar`: same Civic (37 mpg), budget $20,000–$30,000, DAILY_DRIVING,
+ratings budget 5, fuel 5, reliability 10, everything else 0.
+
+- PERFORMANCE rated 0 with no range and DRIVETRAIN_TRANSMISSION with no preference → not applicable.
+- Applicable rating total = 5 + 5 + 0 (use case) + 10 + 0 (aftermarket) = 20.
+- Budget 100 × 5/20 = 25.00; fuel 48.89 × 5/20 = 12.22; reliability 88 × 10/20 = 44.00; use case and aftermarket
+  have weight 0 and contribute 0.
+- Total = 81.22 → **81.2%**.
+
+## 8. Explanations
+
+`RecommendationExplainer` reads the `ScoreBreakdown`; it never changes a score.
+
+- Only criteria with weight > 0 are mentioned.
+- **Strength:** sub-score ≥ 80. Up to 3, ordered by contribution (points earned), highest first.
+- **Drawback:** sub-score < 60. Up to 2, ordered by points lost = (100 − sub-score) × weight, highest first.
+  A weak score on something the user barely cares about ranks low.
+- 60–79 is "fine" and not mentioned.
+- Each sentence uses the car's real figures and the user's preferences, e.g. "Priced at $22,000, inside your
+  $20,000-$40,000 range". A value slightly outside a preferred range that still scores ≥ 80 is worded
+  "just under/over" instead of as a complaint.
+- Cars are explained against the user's preferences, not compared with each other.
+
+## 9. Assumptions
+
+- **New vs used is inferred from model year** (no mileage or sale history yet). The catalogue-vs-listing question is
+  in Stage 2.
+- **Reliability, aftermarket support, and used market value are placeholder seed data** (`CarSeedData`). Real sources
+  are chosen in Stage 5; until then these sub-scores are only as good as the seed values.
+- **Cargo capacity stands in for towing capacity** in TOWING (there is no towing field).
+
+## 10. Known limitations (candidates for Stage 9)
+
+1. **Partial double counting (issue #5, option B not done).** MPG, horsepower, and aftermarket support appear both
+   as their own criteria and inside some use-case scores (DAILY_DRIVING; RACE/TRACK; PROJECT/SHOW_CAR). Reliability
+   was fixed. Removing the rest needs per-use-case default ratings.
+2. **Hand-picked constants.** Non-match fallbacks (body 40, drivetrain 45, transmission 50, preference mismatch 30),
+   use-case match values (70–90), the 70 base for meeting a preferred MPG, +2 per extra mpg, the ×1.15 aftermarket
+   boost, and the scale ranges (MPG 15→60, hp 100→500, …) are judgement calls with no data behind them.
+3. **Use-case ceilings.** Match values below 100 cap most use-case scores (DAILY_DRIVING at 85), which compresses that
+   criterion.
+4. **STORAGE averages in a constant 60** and uses the used market value directly rather than the effective price.
+5. **A primary use case repeated in the secondary set** is counted again at half weight.
+6. **Thresholds for explanations (80 / 60) and limits (3 / 2)** are not tuned against real users.
+7. **Not exposed by the API yet.** Importance ratings, breakdowns, and explanations are available in Java and `Main`
+   only; the REST API is updated in Stage 6.
+
+## 11. Where it lives in the code
+
+| Topic | Code | Tests |
+|---|---|---|
+| Pipeline | `service/RecommendationEngine` | `RecommendationEngineTest` |
+| Price rule, new vs used | `model/Car.getEffectivePrice`, `isNewModelYear` | `CarTest`, `CarFilterTest` |
+| Dealership policy | `policy/DealershipPolicy`, `repository/ExcludedMakesCarRepository` | `ExcludedMakesCarRepositoryTest` |
+| Requirements | `filter/CarFilter` | `CarFilterTest` |
+| Ratings, applicability, weights | `scoring/ScoringWeights`, `RecommendationScorer.applicableCriteria` | `ScoringWeightsTest`, `RecommendationScorerTest` |
+| Criterion sub-scores | `scoring/RecommendationScorer` | `RecommendationScorerTest` |
+| Use-case scores | `usecase/UseCaseScorer` | via `RecommendationScorerTest` |
+| Breakdown, rounding | `scoring/ScoreBreakdown`, `CriterionScore` | `ScoreBreakdownTest` |
+| Explanations | `explanation/RecommendationExplainer` | `RecommendationExplainerTest` |
