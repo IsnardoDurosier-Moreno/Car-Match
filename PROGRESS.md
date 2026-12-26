@@ -3,7 +3,36 @@
 ## Current status
 
 - **Stage:** 1 (Recommendation engine), in progress. Stage 0 complete.
-- **Branch:** `stage-1-flexible-constraints` (PR #1 `stage-1-engine` merged into `master`)
+- **Branch:** `stage-1-importance-weights` (PRs for engine fixes, flexible constraints, and no-Tesla merged)
+
+## Stage progress
+
+Percent = completed checklist items / total items for that stage. Stages run in ROADMAP order.
+
+| Stage | Focus | Progress |
+|---|---|---|
+| 0 | Setup | 100% |
+| 1 | Recommendation engine | **50%** (5 of 10) |
+| 2 | SQL and database design | 0% |
+| 3 | JDBC | 0% |
+| 4 | Backend architecture | 0% |
+| 5 | Vehicle data import (ETL) | 0% |
+| 6 | REST API (Spring Boot) | 0% |
+| 7 | Users and saved data | 0% |
+| 8 | Frontend | 0% |
+| 9 | Refinement | 0% |
+
+### Stage 1 checklist
+- [x] Single effective-price rule (issue #7)
+- [x] New/used rule without a hardcoded year (issue #8; catalogue-vs-listing question moves to Stage 2)
+- [x] Requirements separated from preferences, incl. required/preferred budget min, MPG, horsepower (issue #3)
+- [x] Range-based budget fit replaces the undocumented sweet spot (issue #6)
+- [x] User importance weights (issue #1)
+- [ ] Criteria with nothing to measure don't inflate or distort scores (issue #4)
+- [ ] Reliability counted once (issue #5)
+- [ ] Per-criterion score breakdown returned with each recommendation
+- [ ] Recommendation explanations (issue #2)
+- [ ] Scoring methodology documented
 
 ## Decisions
 
@@ -41,7 +70,7 @@ All main and test sources compile.
 Numbers are referenced in later work. Check off when resolved.
 
 ### Recommendation engine
-- [ ] 1. No user importance weights; `ScoringWeights.defaults()` is fixed.
+- [x] 1. No user importance weights; `ScoringWeights.defaults()` is fixed.
 - [ ] 2. No explanations; sub-scores are computed then discarded in `RecommendationScorer.score`.
 - [x] 3. Requirements and preferences conflated: `preferredDrivetrains`/`preferredTransmissions` are hard filters in `CarFilter`, so the scorer's mismatch branch (30) and the over-budget branch are unreachable.
 - [ ] 4. Neutral defaults (70 performance, 75 drivetrain) inflate the match percentage when the user states no preference.
@@ -132,3 +161,21 @@ Numbers are referenced in later work. Check off when resolved.
   must also use the policy.
 - Follow-up idea: add `<parameters>true</parameters>` to the compiler plugin in `pom.xml` (what
   Spring Boot's parent POM does) so future `@PathVariable`/`@RequestParam` need no explicit names.
+
+### 2026-12-25 (branch `stage-1-importance-weights`)
+- Issue #1 resolved: users rate each `Criterion` 0-10 (`UserPreferences.Builder.importance(criterion, rating)`,
+  out-of-range ratings rejected). `ScoringWeights.from(ratings)` normalizes: weight = rating / sum of ratings.
+  Unrated criteria use defaults (original weights x 40: budget 8, fuel 6, performance 6, drivetrain 4,
+  use case 10, reliability 4, aftermarket 2); all-zero ratings fall back to defaults.
+- `Criterion` enum lives in `preference` (not `scoring`) to avoid a circular package dependency.
+- Scorer builds an `EnumMap<Criterion, Double>` of sub-scores and sums them with per-user weights
+  (groundwork for issue #2 explanations). Removed the unused `ScoringWeights` constructors.
+- Performance with no preferred range now uses a 100-500 hp scale (was a constant 70), so a performance
+  rating can actually change rankings.
+- New tests: `ScoringWeightsTest` (5), `UserPreferencesTest` (5), scorer tests for performance-only rating
+  (exact 14.5 / 95.0) and for a higher performance rating widening a powerful car's lead.
+  `mvn test`: 52/53 (Docker test only).
+- Behavior change: default users (no ratings) now see horsepower affect rankings through the default
+  performance weight (0.15). Economy cars score low on the hp scale, so match percentages drop ~10 points
+  in the `Main` demo; top of the ranking is unchanged (Prius, Civic, Corolla). Revisit with issue #4.
+- API does not accept importance ratings yet (Stage 6).
