@@ -1,14 +1,16 @@
 package com.dealership.model;
 
+import com.dealership.scoring.ScoreBreakdown;
+
 public class CarRecommendation {
 
     private final Car car;
-    private final double matchPercentage;
+    private final ScoreBreakdown breakdown;
     private final int rank;
 
-    public CarRecommendation(Car car, double matchPercentage, int rank) {
+    public CarRecommendation(Car car, ScoreBreakdown breakdown, int rank) {
         this.car = car;
-        this.matchPercentage = matchPercentage;
+        this.breakdown = breakdown;
         this.rank = rank;
     }
 
@@ -16,8 +18,14 @@ public class CarRecommendation {
         return car;
     }
 
+    /** Read from the breakdown, so the total and its details always agree. */
     public double getMatchPercentage() {
-        return matchPercentage;
+        return breakdown.total();
+    }
+
+    /** Per-criterion sub-scores, weights, and contributions behind the match percentage. */
+    public ScoreBreakdown getBreakdown() {
+        return breakdown;
     }
 
     public int getRank() {

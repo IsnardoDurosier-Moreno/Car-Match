@@ -89,6 +89,23 @@ class RecommendationEngineTest {
     }
 
     @Test
+    void everyRecommendationCarriesABreakdownMatchingItsPercentage() {
+        UserPreferences prefs = UserPreferences.builder()
+                .preferredBudgetMin(BigDecimal.valueOf(15000))
+                .budgetMax(BigDecimal.valueOf(35000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
+        List<CarRecommendation> results = engine.recommend(prefs);
+
+        assertFalse(results.isEmpty());
+        for (CarRecommendation rec : results) {
+            assertFalse(rec.getBreakdown().criteria().isEmpty());
+            assertEquals(rec.getBreakdown().total(), rec.getMatchPercentage());
+        }
+    }
+
+    @Test
     void topRecommendationHasAllRequiredFields() {
         UserPreferences prefs = UserPreferences.builder()
                 .preferredBudgetMin(BigDecimal.valueOf(15000))

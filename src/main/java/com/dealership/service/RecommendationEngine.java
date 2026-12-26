@@ -6,6 +6,7 @@ import com.dealership.model.CarRecommendation;
 import com.dealership.preference.UserPreferences;
 import com.dealership.repository.CarRepository;
 import com.dealership.scoring.RecommendationScorer;
+import com.dealership.scoring.ScoreBreakdown;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -30,17 +31,21 @@ public class RecommendationEngine {
     public List<CarRecommendation> recommend(UserPreferences prefs) {
         List<ScoredCar> scored = repository.findAll().stream()
                 .filter(car -> filter.passes(car, prefs))
-                .map(car -> new ScoredCar(car, scorer.score(car, prefs)))
+                .map(car -> new ScoredCar(car, scorer.scoreWithBreakdown(car, prefs)))
                 .sorted(Comparator.comparing(ScoredCar::matchPercentage).reversed())
                 .toList();
 
         List<CarRecommendation> results = new ArrayList<>();
         for (int i = 0; i < scored.size(); i++) {
             ScoredCar entry = scored.get(i);
-            results.add(new CarRecommendation(entry.car(), entry.matchPercentage(), i + 1));
+            results.add(new CarRecommendation(entry.car(), entry.breakdown(), i + 1));
         }
         return results;
     }
 
-    private record ScoredCar(Car car, double matchPercentage) {}
+    private record ScoredCar(Car car, ScoreBreakdown breakdown) {
+        double matchPercentage() {
+            return breakdown.total();
+        }
+    }
 }

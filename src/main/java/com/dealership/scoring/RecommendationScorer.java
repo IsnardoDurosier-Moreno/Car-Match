@@ -7,7 +7,6 @@ import com.dealership.preference.VehicleUseCase;
 import com.dealership.usecase.UseCaseScorer;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Year;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -36,18 +35,23 @@ public class RecommendationScorer {
      * Only applicable criteria are scored and weighted (see {@link #applicableCriteria}).
      */
     public double score(Car car, UserPreferences prefs) {
+        return scoreWithBreakdown(car, prefs).total();
+    }
+
+    /**
+     * The same calculation as {@link #score}, but keeps each applicable criterion's
+     * sub-score, weight, and contribution instead of only the total.
+     */
+    public ScoreBreakdown scoreWithBreakdown(Car car, UserPreferences prefs) {
         Set<Criterion> applicable = applicableCriteria(prefs);
         ScoringWeights weights = ScoringWeights.from(prefs.getImportance(), applicable);
-        Map<Criterion, Double> subScores = scoreEachCriterion(car, prefs, applicable);
 
-        double total = 0;
-        for (Map.Entry<Criterion, Double> entry : subScores.entrySet()) {
-            total += entry.getValue() * weights.get(entry.getKey());
+        Map<Criterion, CriterionScore> scores = new EnumMap<>(Criterion.class);
+        for (Criterion criterion : applicable) {
+            double subScore = scoreCriterion(criterion, car, prefs);
+            scores.put(criterion, new CriterionScore(criterion, subScore, weights.get(criterion)));
         }
-
-        return BigDecimal.valueOf(total)
-                .setScale(1, RoundingMode.HALF_UP)
-                .doubleValue();
+        return new ScoreBreakdown(scores);
     }
 
     /**
@@ -77,14 +81,6 @@ public class RecommendationScorer {
         }
 
         return applicable;
-    }
-
-    private Map<Criterion, Double> scoreEachCriterion(Car car, UserPreferences prefs, Set<Criterion> applicable) {
-        Map<Criterion, Double> scores = new EnumMap<>(Criterion.class);
-        for (Criterion criterion : applicable) {
-            scores.put(criterion, scoreCriterion(criterion, car, prefs));
-        }
-        return scores;
     }
 
     private double scoreCriterion(Criterion criterion, Car car, UserPreferences prefs) {

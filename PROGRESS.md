@@ -3,7 +3,7 @@
 ## Current status
 
 - **Stage:** 1 (Recommendation engine), in progress. Stage 0 complete.
-- **Branch:** `stage-1-meaningful-scores` (importance-weights PR #3 merged)
+- **Branch:** `stage-1-score-breakdown` (meaningful-scores PR #4 merged)
 
 ## Stage progress
 
@@ -12,7 +12,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | Stage | Focus | Progress |
 |---|---|---|
 | 0 | Setup | 100% |
-| 1 | Recommendation engine | **70%** (7 of 10) |
+| 1 | Recommendation engine | **80%** (8 of 10) |
 | 2 | SQL and database design | 0% |
 | 3 | JDBC | 0% |
 | 4 | Backend architecture | 0% |
@@ -30,7 +30,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 - [x] User importance weights (issue #1)
 - [x] Criteria with nothing to measure don't inflate or distort scores (issue #4)
 - [x] Reliability counted once (issue #5)
-- [ ] Per-criterion score breakdown returned with each recommendation
+- [x] Per-criterion score breakdown returned with each recommendation
 - [ ] Recommendation explanations (issue #2)
 - [ ] Scoring methodology documented
 
@@ -71,7 +71,7 @@ Numbers are referenced in later work. Check off when resolved.
 
 ### Recommendation engine
 - [x] 1. No user importance weights; `ScoringWeights.defaults()` is fixed.
-- [ ] 2. No explanations; sub-scores are computed then discarded in `RecommendationScorer.score`.
+- [ ] 2. No explanations; sub-scores are computed then discarded in `RecommendationScorer.score`. (Sub-scores now kept in `ScoreBreakdown`; explanations still to do.)
 - [x] 3. Requirements and preferences conflated: `preferredDrivetrains`/`preferredTransmissions` are hard filters in `CarFilter`, so the scorer's mismatch branch (30) and the over-budget branch are unreachable.
 - [x] 4. Neutral defaults (70 performance, 75 drivetrain) inflate the match percentage when the user states no preference.
 - [x] 5. Reliability counted twice (own 10% weight and inside `DAILY_DRIVING` use-case score).
@@ -198,3 +198,16 @@ Numbers are referenced in later work. Check off when resolved.
   criteria and inside some use-case scores (DAILY_DRIVING, TRACK/RACE, PROJECT/SHOW_CAR). Removing them needs
   per-use-case default ratings; to be described in the methodology doc.
 - Noted: `STORAGE` still averages in a constant 60, which compresses that score; left as-is (out of scope).
+
+### 2026-12-26 (branch `stage-1-score-breakdown`)
+- Per-criterion score breakdown: `RecommendationScorer.scoreWithBreakdown` returns a `ScoreBreakdown`
+  holding one `CriterionScore` (sub-score, weight, contribution = sub-score x weight) per applicable
+  criterion, in `Criterion` order. `score()` now returns `scoreWithBreakdown(...).total()`.
+- Only the total is rounded (1 decimal); the details keep full precision so contributions add up to it.
+- `CarRecommendation` stores the breakdown; `getMatchPercentage()` reads `breakdown.total()`.
+- `Main` prints each car's breakdown. Demo ranking unchanged (Prius 90.1%, Civic 77.1%, Corolla 75.7%).
+- New tests: `ScoreBreakdownTest` (exact breakdown 81.2 with arithmetic, contributions sum to total,
+  weights sum to 1, non-applicable absent, Criterion order, `score` = breakdown total) and an engine test
+  that every recommendation carries a matching breakdown. `mvn test`: 65/66 (Docker test only).
+- Follow-ups: breakdown not in the REST response yet (Stage 6). `model.CarRecommendation` now imports
+  `scoring.ScoreBreakdown` while `scoring` imports `model.Car` (a package cycle); revisit in Stage 4.
