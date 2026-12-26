@@ -10,7 +10,9 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Year;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.Set;
 
 public class RecommendationScorer {
 
@@ -31,14 +33,16 @@ public class RecommendationScorer {
     /**
      * Weighted sum of the per-criterion sub-scores (each 0-100). Weights come from the
      * user's importance ratings (see ScoringWeights), so the result is also 0-100.
+     * Only applicable criteria are scored and weighted (see {@link #applicableCriteria}).
      */
     public double score(Car car, UserPreferences prefs) {
-        ScoringWeights weights = ScoringWeights.from(prefs.getImportance());
-        Map<Criterion, Double> subScores = scoreEachCriterion(car, prefs);
+        Set<Criterion> applicable = applicableCriteria(prefs);
+        ScoringWeights weights = ScoringWeights.from(prefs.getImportance(), applicable);
+        Map<Criterion, Double> subScores = scoreEachCriterion(car, prefs, applicable);
 
         double total = 0;
-        for (Criterion criterion : Criterion.values()) {
-            total += subScores.get(criterion) * weights.get(criterion);
+        for (Map.Entry<Criterion, Double> entry : subScores.entrySet()) {
+            total += entry.getValue() * weights.get(entry.getKey());
         }
 
         return BigDecimal.valueOf(total)
@@ -46,17 +50,54 @@ public class RecommendationScorer {
                 .doubleValue();
     }
 
-    private Map<Criterion, Double> scoreEachCriterion(Car car, UserPreferences prefs) {
+    /**
+     * A criterion counts only if it can tell cars apart for this user:
+     * <ul>
+     *   <li>DRIVETRAIN_TRANSMISSION: only with a preferred drivetrain or transmission
+     *       (otherwise every car would get the same score)</li>
+     *   <li>PERFORMANCE: only if the user rated it above 0 or set a preferred horsepower range
+     *       (so users who never mentioned power aren't scored on it)</li>
+     *   <li>everything else: always</li>
+     * </ul>
+     */
+    Set<Criterion> applicableCriteria(UserPreferences prefs) {
+        Set<Criterion> applicable = EnumSet.allOf(Criterion.class);
+
+        boolean hasDrivetrainOrTransmissionPref = !prefs.getPreferredDrivetrains().isEmpty()
+                || !prefs.getPreferredTransmissions().isEmpty();
+        if (!hasDrivetrainOrTransmissionPref) {
+            applicable.remove(Criterion.DRIVETRAIN_TRANSMISSION);
+        }
+
+        boolean hasHorsepowerPref = prefs.getPreferredMinHorsepower() != null
+                || prefs.getPreferredMaxHorsepower() != null;
+        boolean ratedPerformance = prefs.getImportance().getOrDefault(Criterion.PERFORMANCE, 0) > 0;
+        if (!hasHorsepowerPref && !ratedPerformance) {
+            applicable.remove(Criterion.PERFORMANCE);
+        }
+
+        return applicable;
+    }
+
+    private Map<Criterion, Double> scoreEachCriterion(Car car, UserPreferences prefs, Set<Criterion> applicable) {
         Map<Criterion, Double> scores = new EnumMap<>(Criterion.class);
-        scores.put(Criterion.BUDGET, scoreBudgetFit(car, prefs));
-        scores.put(Criterion.FUEL_ECONOMY, scoreFuelEconomy(car, prefs));
-        scores.put(Criterion.PERFORMANCE, scorePerformance(car, prefs));
-        scores.put(Criterion.DRIVETRAIN_TRANSMISSION, scoreDrivetrainTransmission(car, prefs));
-        scores.put(Criterion.USE_CASE, useCaseScorer.scoreForAllUseCases(
-                car, prefs.getPrimaryUseCase(), prefs.getSecondaryUseCases()));
-        scores.put(Criterion.RELIABILITY, (double) car.getReliabilityScore());
-        scores.put(Criterion.AFTERMARKET, scoreAftermarket(car, prefs));
+        for (Criterion criterion : applicable) {
+            scores.put(criterion, scoreCriterion(criterion, car, prefs));
+        }
         return scores;
+    }
+
+    private double scoreCriterion(Criterion criterion, Car car, UserPreferences prefs) {
+        return switch (criterion) {
+            case BUDGET -> scoreBudgetFit(car, prefs);
+            case FUEL_ECONOMY -> scoreFuelEconomy(car, prefs);
+            case PERFORMANCE -> scorePerformance(car, prefs);
+            case DRIVETRAIN_TRANSMISSION -> scoreDrivetrainTransmission(car, prefs);
+            case USE_CASE -> useCaseScorer.scoreForAllUseCases(
+                    car, prefs.getPrimaryUseCase(), prefs.getSecondaryUseCases());
+            case RELIABILITY -> car.getReliabilityScore();
+            case AFTERMARKET -> scoreAftermarket(car, prefs);
+        };
     }
 
     /**
@@ -140,13 +181,10 @@ public class RecommendationScorer {
         return hp <= maxHp ? 100 : clamp(100 - (hp - maxHp) * 100.0 / maxHp);
     }
 
+    /** Only called when the user has a drivetrain or transmission preference (see applicableCriteria). */
     private double scoreDrivetrainTransmission(Car car, UserPreferences prefs) {
         boolean hasDrivetrainPref = !prefs.getPreferredDrivetrains().isEmpty();
         boolean hasTransmissionPref = !prefs.getPreferredTransmissions().isEmpty();
-
-        if (!hasDrivetrainPref && !hasTransmissionPref) {
-            return 75;
-        }
 
         double score = 0;
         int factors = 0;
