@@ -46,12 +46,14 @@ public class RecommendationController {
 
     private UserPreferences toUserPreferences(RecommendationRequest request) {
         return UserPreferences.builder()
-                .budgetMin(request.getBudgetMin())
+                // JSON field names are unchanged; they map onto the existing behavior.
+                // required/preferred variants not listed here are not exposed by the API yet (Stage 6).
+                .preferredBudgetMin(request.getBudgetMin())
                 .budgetMax(request.getBudgetMax())
                 .vehicleTypes(request.getVehicleTypes())
-                .minHorsepower(request.getMinHorsepower())
-                .maxHorsepower(request.getMaxHorsepower())
-                .minMpg(request.getMinMpg())
+                .requiredMinHorsepower(request.getMinHorsepower())
+                .requiredMaxHorsepower(request.getMaxHorsepower())
+                .requiredMinMpg(request.getMinMpg())
                 .minPassengers(request.getMinPassengers())
                 .condition(request.getCondition())
                 .preferredDrivetrains(request.getPreferredDrivetrains())

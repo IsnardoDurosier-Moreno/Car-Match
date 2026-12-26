@@ -39,7 +39,7 @@ class RecommendationScorerTest {
                 95, false, 300, 4);
 
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .condition(VehicleCondition.NEW)
@@ -64,7 +64,7 @@ class RecommendationScorerTest {
                 50, false, 3500, 8);
 
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(50000))
                 .primaryUseCase(VehicleUseCase.TRACK)
                 .build();
@@ -88,7 +88,7 @@ class RecommendationScorerTest {
         // Drivetrain sub-score: 100 if preferred, 30 if not. Weight 0.10.
         // Everything else is identical, so the totals differ by (100 - 30) * 0.10 = 7.0.
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
                 .preferredDrivetrains(Set.of(Drivetrain.AWD))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
@@ -106,7 +106,7 @@ class RecommendationScorerTest {
         // Price 15,000 is below min -> 100 * 15,000 / 20,000 = 75.
         // Budget weight 0.20, so the totals differ by (100 - 75) * 0.20 = 5.0.
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .build();
@@ -115,5 +115,48 @@ class RecommendationScorerTest {
         double belowMin = scorer.score(civic(Drivetrain.FWD, 15000), prefs);
 
         assertEquals(5.0, inRange - belowMin, 0.11);
+    }
+
+    // Helper: a 2024 Civic where only combined MPG and horsepower vary.
+    private Car civicWith(int mpg, int horsepower) {
+        return new Car("c-" + mpg + "-" + horsepower, "Honda", "Civic", 2024, BodyStyle.SEDAN,
+                BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
+                horsepower, mpg, mpg, 88, Drivetrain.FWD, 4, Transmission.CVT,
+                72, false, 500, 5);
+    }
+
+    @Test
+    void carMeetingPreferredMpgOutscoresCarJustBelowIt() {
+        // Regression test: the old formula gave 70 at the minimum but ~97 just below it.
+        // Now: at 30 mpg -> 70; at 29 mpg -> 70 * 29 / 30 = 67.67. Weight 0.15 -> diff 0.35.
+        // TRACK use case ignores MPG, so fuel economy is the only sub-score that differs.
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMax(BigDecimal.valueOf(30000))
+                .preferredMinMpg(30)
+                .primaryUseCase(VehicleUseCase.TRACK)
+                .build();
+
+        double atMin = scorer.score(civicWith(30, 158), prefs);
+        double justBelow = scorer.score(civicWith(29, 158), prefs);
+
+        assertTrue(atMin > justBelow);
+        assertEquals(0.35, atMin - justBelow, 0.11);
+    }
+
+    @Test
+    void horsepowerBelowPreferredMinLosesProportionalPoints() {
+        // Preferred min 200 hp: 300 hp -> 100; 150 hp -> 100 * 150 / 200 = 75.
+        // Performance weight 0.15 -> diff (100 - 75) * 0.15 = 3.75.
+        // DAILY_DRIVING ignores horsepower, so performance is the only sub-score that differs.
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMax(BigDecimal.valueOf(30000))
+                .preferredMinHorsepower(200)
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
+        double strong = scorer.score(civicWith(37, 300), prefs);
+        double weak = scorer.score(civicWith(37, 150), prefs);
+
+        assertEquals(3.75, strong - weak, 0.11);
     }
 }

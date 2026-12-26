@@ -35,7 +35,7 @@ class CarFilterTest {
     void passesWhenAllCriteriaMet() {
         CarFilter filterIn2024 = new CarFilter(2024); // in 2024, a 2024 Civic is new
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .condition(VehicleCondition.NEW)
@@ -48,7 +48,7 @@ class CarFilterTest {
     @Test
     void rejectsWhenOverBudget() {
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(10000))
+                .preferredBudgetMin(BigDecimal.valueOf(10000))
                 .budgetMax(BigDecimal.valueOf(15000))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .condition(VehicleCondition.NEW)
@@ -60,7 +60,7 @@ class CarFilterTest {
     @Test
     void usesUsedPriceForUsedCondition() {
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(25000))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .condition(VehicleCondition.USED)
@@ -72,7 +72,7 @@ class CarFilterTest {
     @Test
     void rejectsWrongBodyStyle() {
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
                 .vehicleTypes(Set.of(BodyStyle.TRUCK))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
@@ -84,7 +84,7 @@ class CarFilterTest {
     @Test
     void rejectsInsufficientPassengers() {
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
                 .minPassengers(7)
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
@@ -94,11 +94,48 @@ class CarFilterTest {
     }
 
     @Test
+    void rejectsCarBelowRequiredBudgetMin() {
+        // Used price 22,000 is below a *required* minimum of 23,000
+        UserPreferences prefs = UserPreferences.builder()
+                .requiredBudgetMin(BigDecimal.valueOf(23000))
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
+        assertFalse(filter.passes(testCar, prefs));
+    }
+
+    @Test
+    void keepsCarBelowPreferredMinMpg() {
+        // Civic combined MPG is 37; a *preferred* minimum of 40 must not remove it
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMax(BigDecimal.valueOf(30000))
+                .preferredMinMpg(40)
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
+        assertTrue(filter.passes(testCar, prefs));
+    }
+
+    @Test
+    void keepsCarOutsidePreferredHorsepowerRange() {
+        // Civic has 158 hp; a *preferred* 200-300 hp range must not remove it
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMax(BigDecimal.valueOf(30000))
+                .preferredMinHorsepower(200)
+                .preferredMaxHorsepower(300)
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
+        assertTrue(filter.passes(testCar, prefs));
+    }
+
+    @Test
     void rejectsLowMpg() {
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
-                .minMpg(40)
+                .requiredMinMpg(40)
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .build();
 
@@ -108,9 +145,9 @@ class CarFilterTest {
     @Test
     void rejectsHorsepowerOutsideRange() {
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
-                .minHorsepower(200)
+                .requiredMinHorsepower(200)
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .build();
 
@@ -120,7 +157,7 @@ class CarFilterTest {
     @Test
     void rejectsWrongRequiredDrivetrain() {
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
                 .requiredDrivetrains(Set.of(Drivetrain.AWD))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
@@ -133,7 +170,7 @@ class CarFilterTest {
     void keepsCarWhenPreferredDrivetrainDoesNotMatch() {
         // FWD car, user *prefers* AWD: a preference must not remove the car
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
                 .preferredDrivetrains(Set.of(Drivetrain.AWD))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
@@ -146,7 +183,7 @@ class CarFilterTest {
     void rejectsWrongRequiredTransmission() {
         // CVT car, user *requires* a manual
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
                 .requiredTransmissions(Set.of(Transmission.MANUAL))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
@@ -159,7 +196,7 @@ class CarFilterTest {
     void keepsCarPricedBelowBudgetMin() {
         // Used price 22,000 is below the 23,000 minimum: still affordable, so it stays
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(23000))
+                .preferredBudgetMin(BigDecimal.valueOf(23000))
                 .budgetMax(BigDecimal.valueOf(30000))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .build();
@@ -176,7 +213,7 @@ class CarFilterTest {
                 50, false, 400, 5);
 
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(1000))
+                .preferredBudgetMin(BigDecimal.valueOf(1000))
                 .budgetMax(BigDecimal.valueOf(30000))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .condition(VehicleCondition.NEW)
@@ -198,7 +235,7 @@ class CarFilterTest {
                 72, false, 500, 5);
 
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .condition(VehicleCondition.USED)
@@ -217,7 +254,7 @@ class CarFilterTest {
                 72, false, 500, 5);
 
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .condition(VehicleCondition.USED)

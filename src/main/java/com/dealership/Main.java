@@ -21,10 +21,10 @@ public class Main {
         RecommendationEngine engine = new RecommendationEngine(new InMemoryCarRepository());
 
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(20000))
+                .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(40000))
                 .vehicleTypes(Set.of(BodyStyle.SEDAN, BodyStyle.SUV, BodyStyle.HATCHBACK))
-                .minMpg(25)
+                .requiredMinMpg(25)
                 .minPassengers(4)
                 .condition(VehicleCondition.EITHER)
                 .preferredDrivetrains(Set.of(Drivetrain.FWD, Drivetrain.AWD))

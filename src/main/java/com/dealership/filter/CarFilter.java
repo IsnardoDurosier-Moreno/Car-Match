@@ -32,11 +32,15 @@ public class CarFilter {
                 && passesCondition(car, prefs);
     }
 
-    // Only the maximum is a requirement. budgetMin is a preference handled by the scorer:
-    // a car cheaper than the user's minimum is still affordable, just ranked lower.
+    // budgetMax is always a requirement; requiredBudgetMin only if the user set one.
+    // (preferredBudgetMin is handled by the scorer.)
     private boolean passesBudget(Car car, UserPreferences prefs) {
         BigDecimal price = car.getEffectivePrice(currentYear);
-        return price.compareTo(prefs.getBudgetMax()) <= 0;
+        if (price.compareTo(prefs.getBudgetMax()) > 0) {
+            return false;
+        }
+        BigDecimal requiredMin = prefs.getRequiredBudgetMin();
+        return requiredMin == null || price.compareTo(requiredMin) >= 0;
     }
 
     private boolean passesBodyStyle(Car car, UserPreferences prefs) {
@@ -51,17 +55,17 @@ public class CarFilter {
     }
 
     private boolean passesMpg(Car car, UserPreferences prefs) {
-        if (prefs.getMinMpg() == null) {
-            return true;
-        }
-        return car.getMpgCombined() >= prefs.getMinMpg();
+        Integer requiredMin = prefs.getRequiredMinMpg();
+        return requiredMin == null || car.getMpgCombined() >= requiredMin;
     }
 
     private boolean passesHorsepower(Car car, UserPreferences prefs) {
-        if (prefs.getMinHorsepower() != null && car.getHorsepower() < prefs.getMinHorsepower()) {
+        Integer requiredMin = prefs.getRequiredMinHorsepower();
+        Integer requiredMax = prefs.getRequiredMaxHorsepower();
+        if (requiredMin != null && car.getHorsepower() < requiredMin) {
             return false;
         }
-        if (prefs.getMaxHorsepower() != null && car.getHorsepower() > prefs.getMaxHorsepower()) {
+        if (requiredMax != null && car.getHorsepower() > requiredMax) {
             return false;
         }
         return true;

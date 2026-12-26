@@ -2,8 +2,8 @@
 
 ## Current status
 
-- **Stage:** 0 (Setup), in progress
-- **Branch:** `stage-0-setup`
+- **Stage:** 1 (Recommendation engine), in progress. Stage 0 complete.
+- **Branch:** `stage-1-flexible-constraints` (PR #1 `stage-1-engine` merged into `master`)
 
 ## Decisions
 
@@ -12,6 +12,8 @@
 | 2026-12-21 | Keep the existing code; study and rework it layer by layer instead of rebuilding. |
 | 2026-12-21 | This repository (`Car-Dealership`) is canonical. `d:\Coding\CarMatch` is an older flattened copy with unresolved merge-conflict markers in 22 files; left untouched for now. |
 | 2026-12-21 | Database remains PostgreSQL. |
+| 2026-12-25 | MPG ranking: keep "one job per field" (API `minMpg` = required only). Tesla rank jump is a data problem (issue #12). |
+| 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implementation not started yet. |
 
 ## Stage 0 checklist
 
@@ -94,7 +96,23 @@ Numbers are referenced in later work. Check off when resolved.
   - New tests: required vs preferred drivetrain/transmission, below-min car kept, and exact-value scorer
     tests (+7.0 for preferred drivetrain, −5.0 for a car 25% under budget min).
   - `mvn test`: 27/28 pass (only the Docker test errors).
-- Open: min MPG and min/max horsepower stay requirements for now; their partial-credit branches in the
-  scorer are still unreachable. Decide with issue #1 (importance weights).
-- Open: the API (`RecommendationRequest`) does not expose `requiredDrivetrains`/`requiredTransmissions`
-  yet; deferred to Stage 6 so the Spring layer stays untouched.
+- ~~Open: min MPG and min/max horsepower stay requirements~~ (resolved 2026-12-25, below).
+- Open: the API (`RecommendationRequest`) does not expose `required*`/`preferred*` variants beyond the
+  original fields; deferred to Stage 6.
+
+### 2026-12-25 (branch `stage-1-flexible-constraints`)
+- PR #1 (`stage-1-engine`) merged on GitHub. Remote repository renamed to `Car-Match`.
+- Budget min, min MPG, and min/max horsepower can each be **required** (filtered) or **preferred**
+  (scored), or both. Fields renamed for a consistent pattern: `preferredBudgetMin`/`requiredBudgetMin`,
+  `requiredMinMpg`/`preferredMinMpg`, `requiredMin/MaxHorsepower`/`preferredMin/MaxHorsepower`.
+  `preferredBudgetMin` is now optional (null = any affordable price scores 100).
+- API JSON field names unchanged; controller maps `budgetMin` → preferred, `minMpg`/`min/maxHorsepower`
+  → required (two-line change in `RecommendationController.toUserPreferences`).
+- Fixed pre-existing bug (now reachable): a car just below the preferred minimum MPG scored ~97 while a car
+  meeting it scored 70. Below-minimum formula is now `70 * actual / min`. Regression test added and
+  verified to fail against the old formula.
+- New tests: required budget min filters; preferred MPG/horsepower don't filter; exact-value scorer tests
+  (MPG just below preference, horsepower below preference −3.75). `mvn test`: 32/33 (Docker test only).
+- Behavior change: a *required* MPG no longer sets the fuel-economy baseline. With no preferred MPG the
+  generic 15–60 scale is used, which compresses gas cars (~50) and lets the Tesla's MPGe value (132)
+  dominate; `Main` now ranks the Model 3 #2 (was #6). Root cause is issue #12 (mixed units).

@@ -59,10 +59,11 @@ public class RecommendationScorer {
     }
 
     /**
-     * Budget fit, using the user's own range:
+     * Budget fit, using the user's preferred range [preferredBudgetMin, budgetMax]:
      * <ul>
-     *   <li>price within [budgetMin, budgetMax] -> 100 (exactly what the user asked for)</li>
-     *   <li>price below budgetMin -> proportional: 100 * price / budgetMin
+     *   <li>no preferred minimum -> 100 for any affordable price</li>
+     *   <li>price within the range -> 100 (exactly what the user asked for)</li>
+     *   <li>price below preferredBudgetMin -> proportional: 100 * price / preferredBudgetMin
      *       (e.g. min $20,000, price $15,000 -> 75)</li>
      *   <li>price above budgetMax -> 0 (normally unreachable: CarFilter removes these;
      *       kept so the scorer is safe when called on its own)</li>
@@ -71,33 +72,42 @@ public class RecommendationScorer {
     private double scoreBudgetFit(Car car, UserPreferences prefs) {
         BigDecimal price = car.getEffectivePrice(currentYear);
         BigDecimal max = prefs.getBudgetMax();
-        BigDecimal min = prefs.getBudgetMin();
+        BigDecimal min = prefs.getPreferredBudgetMin();
 
         if (price.compareTo(max) > 0) {
             return 0;
         }
-        if (price.compareTo(min) >= 0) {
+        if (min == null || price.compareTo(min) >= 0) {
             return 100;
         }
         // Here price < min, so min > 0 and the division is safe.
         return clamp(price.doubleValue() / min.doubleValue() * 100);
     }
 
+    /**
+     * Fuel economy, against the preferred minimum MPG if there is one:
+     * <ul>
+     *   <li>no preference -> combined MPG scaled from 15 (0) to 60 (100)</li>
+     *   <li>at or above the preferred minimum -> 70, plus 2 per MPG above it (max 100)</li>
+     *   <li>below the preferred minimum -> 70 * actual / minimum, so it always scores
+     *       less than a car that meets the preference</li>
+     * </ul>
+     */
     private double scoreFuelEconomy(Car car, UserPreferences prefs) {
-        if (prefs.getMinMpg() == null) {
+        Integer preferredMin = prefs.getPreferredMinMpg();
+        if (preferredMin == null) {
             return scaleMpg(car.getMpgCombined(), 15, 60);
         }
-        int minMpg = prefs.getMinMpg();
         int actual = car.getMpgCombined();
-        if (actual >= minMpg) {
-            return clamp(70 + (actual - minMpg) * 2.0);
+        if (actual >= preferredMin) {
+            return clamp(70 + (actual - preferredMin) * 2.0);
         }
-        return clamp(actual * 100.0 / minMpg);
+        return clamp(70.0 * actual / preferredMin);
     }
 
     private double scorePerformance(Car car, UserPreferences prefs) {
-        Integer minHp = prefs.getMinHorsepower();
-        Integer maxHp = prefs.getMaxHorsepower();
+        Integer minHp = prefs.getPreferredMinHorsepower();
+        Integer maxHp = prefs.getPreferredMaxHorsepower();
 
         if (minHp == null && maxHp == null) {
             return 70;
