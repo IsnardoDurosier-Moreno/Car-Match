@@ -29,7 +29,7 @@ class RecommendationEngineTest {
     @Test
     void returnsSortedByMatchPercentageDescending() {
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(15000))
+                .preferredBudgetMin(BigDecimal.valueOf(15000))
                 .budgetMax(BigDecimal.valueOf(35000))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .build();
@@ -46,7 +46,7 @@ class RecommendationEngineTest {
     @Test
     void assignsSequentialRanks() {
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(15000))
+                .preferredBudgetMin(BigDecimal.valueOf(15000))
                 .budgetMax(BigDecimal.valueOf(35000))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .build();
@@ -61,7 +61,7 @@ class RecommendationEngineTest {
     @Test
     void returnsEmptyWhenNoCarsPassFilters() {
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(1000))
+                .preferredBudgetMin(BigDecimal.valueOf(1000))
                 .budgetMax(BigDecimal.valueOf(2000))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .build();
@@ -74,7 +74,7 @@ class RecommendationEngineTest {
     @Test
     void filtersByBodyStyleAndUseCase() {
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(25000))
+                .preferredBudgetMin(BigDecimal.valueOf(25000))
                 .budgetMax(BigDecimal.valueOf(55000))
                 .vehicleTypes(Set.of(BodyStyle.TRUCK))
                 .primaryUseCase(VehicleUseCase.TOWING)
@@ -91,7 +91,7 @@ class RecommendationEngineTest {
     @Test
     void topRecommendationHasAllRequiredFields() {
         UserPreferences prefs = UserPreferences.builder()
-                .budgetMin(BigDecimal.valueOf(15000))
+                .preferredBudgetMin(BigDecimal.valueOf(15000))
                 .budgetMax(BigDecimal.valueOf(35000))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .build();
