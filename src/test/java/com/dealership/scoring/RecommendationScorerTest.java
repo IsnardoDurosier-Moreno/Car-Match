@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RecommendationScorerTest {
@@ -85,9 +86,11 @@ class RecommendationScorerTest {
     }
 
     @Test
-    void preferredDrivetrainMatchAddsExactlySevenPoints() {
-        // Drivetrain sub-score: 100 if preferred, 30 if not. Weight 0.10.
-        // Everything else is identical, so the totals differ by (100 - 30) * 0.10 = 7.0.
+    void preferredDrivetrainMatchAddsSeventyTimesItsWeight() {
+        // Drivetrain sub-score: 100 if preferred, 30 if not.
+        // Applicable criteria (default ratings): budget 8, fuel 6, drivetrain 4, use case 10,
+        // reliability 4, aftermarket 2 = 34. Performance is excluded (not rated, no hp range).
+        // Drivetrain weight = 4 / 34, so the totals differ by (100 - 30) * 4 / 34 = 8.24.
         UserPreferences prefs = UserPreferences.builder()
                 .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
@@ -98,14 +101,16 @@ class RecommendationScorerTest {
         double awd = scorer.score(civic(Drivetrain.AWD, 22000), prefs);
         double fwd = scorer.score(civic(Drivetrain.FWD, 22000), prefs);
 
-        assertEquals(7.0, awd - fwd, 0.11); // 0.11 allows for rounding each score to 1 decimal
+        assertEquals(70 * 4 / 34.0, awd - fwd, 0.11); // 0.11 allows for rounding each score to 1 decimal
     }
 
     @Test
     void priceBelowBudgetMinLosesProportionalBudgetPoints() {
         // Budget min 20,000. Price 22,000 is in range -> budget score 100.
         // Price 15,000 is below min -> 100 * 15,000 / 20,000 = 75.
-        // Budget weight 0.20, so the totals differ by (100 - 75) * 0.20 = 5.0.
+        // Applicable: budget 8, fuel 6, use case 10, reliability 4, aftermarket 2 = 30
+        // (no drivetrain preference, performance not rated). Budget weight = 8 / 30,
+        // so the totals differ by (100 - 75) * 8 / 30 = 6.67.
         UserPreferences prefs = UserPreferences.builder()
                 .preferredBudgetMin(BigDecimal.valueOf(20000))
                 .budgetMax(BigDecimal.valueOf(30000))
@@ -115,7 +120,7 @@ class RecommendationScorerTest {
         double inRange = scorer.score(civic(Drivetrain.FWD, 22000), prefs);
         double belowMin = scorer.score(civic(Drivetrain.FWD, 15000), prefs);
 
-        assertEquals(5.0, inRange - belowMin, 0.11);
+        assertEquals(25 * 8 / 30.0, inRange - belowMin, 0.11);
     }
 
     // Helper: a 2024 Civic where only combined MPG and horsepower vary.
@@ -129,7 +134,8 @@ class RecommendationScorerTest {
     @Test
     void carMeetingPreferredMpgOutscoresCarJustBelowIt() {
         // Regression test: the old formula gave 70 at the minimum but ~97 just below it.
-        // Now: at 30 mpg -> 70; at 29 mpg -> 70 * 29 / 30 = 67.67. Weight 0.15 -> diff 0.35.
+        // Now: at 30 mpg -> 70; at 29 mpg -> 70 * 29 / 30 = 67.67.
+        // Applicable total 30 (as above), fuel weight 6 / 30 = 0.2 -> diff 2.33 * 0.2 = 0.47.
         // TRACK use case ignores MPG, so fuel economy is the only sub-score that differs.
         UserPreferences prefs = UserPreferences.builder()
                 .budgetMax(BigDecimal.valueOf(30000))
@@ -141,13 +147,14 @@ class RecommendationScorerTest {
         double justBelow = scorer.score(civicWith(29, 158), prefs);
 
         assertTrue(atMin > justBelow);
-        assertEquals(0.35, atMin - justBelow, 0.11);
+        assertEquals((70 - 70 * 29 / 30.0) * 6 / 30.0, atMin - justBelow, 0.11);
     }
 
     @Test
     void horsepowerBelowPreferredMinLosesProportionalPoints() {
         // Preferred min 200 hp: 300 hp -> 100; 150 hp -> 100 * 150 / 200 = 75.
-        // Performance weight 0.15 -> diff (100 - 75) * 0.15 = 3.75.
+        // The preferred range makes performance applicable: budget 8, fuel 6, performance 6,
+        // use case 10, reliability 4, aftermarket 2 = 36. Weight 6 / 36 -> diff 25 * 6 / 36 = 4.17.
         // DAILY_DRIVING ignores horsepower, so performance is the only sub-score that differs.
         UserPreferences prefs = UserPreferences.builder()
                 .budgetMax(BigDecimal.valueOf(30000))
@@ -158,7 +165,7 @@ class RecommendationScorerTest {
         double strong = scorer.score(civicWith(37, 300), prefs);
         double weak = scorer.score(civicWith(37, 150), prefs);
 
-        assertEquals(3.75, strong - weak, 0.11);
+        assertEquals(25 * 6 / 36.0, strong - weak, 0.11);
     }
 
     @Test
@@ -199,5 +206,83 @@ class RecommendationScorerTest {
                 - scorer.score(civicWith(37, 158), performanceFan);
 
         assertTrue(leadForFan > leadWithDefaults);
+    }
+
+    // ---- Issue #4: criteria that can't tell cars apart don't count ----
+
+    private UserPreferences.Builder allRatedZero() {
+        UserPreferences.Builder builder = UserPreferences.builder()
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING);
+        for (Criterion c : Criterion.values()) {
+            builder.importance(c, 0);
+        }
+        return builder;
+    }
+
+    @Test
+    void drivetrainWithoutPreferenceDoesNotDiluteTheScore() {
+        // Reliability and drivetrain both rated 10, but no drivetrain preference.
+        // Drivetrain can't tell cars apart, so the score is reliability alone: 88.
+        // (Before issue #4 it was (88 + 75) / 2 = 81.5, pulled toward the constant 75.)
+        UserPreferences prefs = allRatedZero()
+                .importance(Criterion.RELIABILITY, 10)
+                .importance(Criterion.DRIVETRAIN_TRANSMISSION, 10)
+                .build();
+
+        assertEquals(88.0, scorer.score(civicWith(37, 158), prefs), 0.05);
+    }
+
+    @Test
+    void drivetrainIsApplicableOnlyWithAPreference() {
+        UserPreferences none = allRatedZero().build();
+        UserPreferences preferred = allRatedZero().preferredDrivetrains(Set.of(Drivetrain.AWD)).build();
+
+        assertFalse(scorer.applicableCriteria(none).contains(Criterion.DRIVETRAIN_TRANSMISSION));
+        assertTrue(scorer.applicableCriteria(preferred).contains(Criterion.DRIVETRAIN_TRANSMISSION));
+    }
+
+    @Test
+    void performanceIsApplicableWhenRatedOrWhenARangeIsSet() {
+        UserPreferences.Builder base = UserPreferences.builder()
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING);
+
+        UserPreferences unrated = base.build();
+        UserPreferences ratedZero = allRatedZero().build();
+        UserPreferences rated = allRatedZero().importance(Criterion.PERFORMANCE, 3).build();
+        UserPreferences withRange = UserPreferences.builder()
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .preferredMinHorsepower(200)
+                .build();
+
+        assertFalse(scorer.applicableCriteria(unrated).contains(Criterion.PERFORMANCE));
+        assertFalse(scorer.applicableCriteria(ratedZero).contains(Criterion.PERFORMANCE));
+        assertTrue(scorer.applicableCriteria(rated).contains(Criterion.PERFORMANCE));
+        assertTrue(scorer.applicableCriteria(withRange).contains(Criterion.PERFORMANCE));
+    }
+
+    // ---- Issue #5: reliability counted once ----
+
+    private Car civicWithReliability(int reliability) {
+        return new Car("c-rel-" + reliability, "Honda", "Civic", 2024, BodyStyle.SEDAN,
+                BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
+                158, 32, 42, reliability, Drivetrain.FWD, 4, Transmission.CVT,
+                72, false, 500, 5);
+    }
+
+    @Test
+    void reliabilityRatedZeroIsIgnoredEvenForDailyDriving() {
+        // Before issue #5, DAILY_DRIVING's use-case score included reliability, so these two
+        // cars still differed even with reliability rated 0. Now they score the same.
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .importance(Criterion.RELIABILITY, 0)
+                .build();
+
+        assertEquals(scorer.score(civicWithReliability(95), prefs),
+                scorer.score(civicWithReliability(40), prefs), 1e-9);
     }
 }

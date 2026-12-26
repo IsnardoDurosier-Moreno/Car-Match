@@ -4,7 +4,9 @@ import com.dealership.preference.Criterion;
 import org.junit.jupiter.api.Test;
 
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -81,5 +83,40 @@ class ScoringWeightsTest {
 
         assertEquals(0.20, weights.get(Criterion.BUDGET), DELTA);
         assertEquals(0.25, weights.get(Criterion.USE_CASE), DELTA);
+    }
+
+    @Test
+    void notApplicableCriteriaGetZeroAndTheRestAreRescaled() {
+        // Defaults without performance (6) and drivetrain (4): total 40 - 10 = 30.
+        Set<Criterion> applicable = EnumSet.allOf(Criterion.class);
+        applicable.remove(Criterion.PERFORMANCE);
+        applicable.remove(Criterion.DRIVETRAIN_TRANSMISSION);
+
+        ScoringWeights weights = ScoringWeights.from(Map.of(), applicable);
+
+        assertEquals(0.0, weights.get(Criterion.PERFORMANCE), DELTA);
+        assertEquals(0.0, weights.get(Criterion.DRIVETRAIN_TRANSMISSION), DELTA);
+        assertEquals(8 / 30.0, weights.get(Criterion.BUDGET), DELTA);
+        assertEquals(10 / 30.0, weights.get(Criterion.USE_CASE), DELTA);
+
+        double sum = 0;
+        for (Criterion c : Criterion.values()) {
+            sum += weights.get(c);
+        }
+        assertEquals(1.0, sum, DELTA);
+    }
+
+    @Test
+    void ratingsOnlyOnNotApplicableCriteriaFallBackToDefaults() {
+        // User cares only about drivetrain, but drivetrain isn't applicable:
+        // nothing applicable is rated, so defaults are used over the applicable criteria.
+        Set<Criterion> applicable = EnumSet.allOf(Criterion.class);
+        applicable.remove(Criterion.DRIVETRAIN_TRANSMISSION);
+
+        ScoringWeights weights = ScoringWeights.from(
+                onlyRated(Map.of(Criterion.DRIVETRAIN_TRANSMISSION, 10)), applicable);
+
+        assertEquals(0.0, weights.get(Criterion.DRIVETRAIN_TRANSMISSION), DELTA);
+        assertEquals(8 / 36.0, weights.get(Criterion.BUDGET), DELTA);
     }
 }

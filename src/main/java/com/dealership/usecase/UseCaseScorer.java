@@ -39,12 +39,15 @@ public class UseCaseScorer {
         return weightedSum / totalWeight;
     }
 
+    // Reliability is not part of any use-case score: it is its own Criterion (RELIABILITY),
+    // and it matters equally for every purpose. Counting it here too meant a user who rated
+    // reliability 0 still had it scored through their use case.
+
     private double scoreDailyDriving(Car car) {
-        double reliability = car.getReliabilityScore();
         double mpg = scaleMpg(car.getMpgCombined(), 20, 50);
         double bodyStyle = bodyStyleScore(car.getBodyStyle(),
                 EnumSet.of(BodyStyle.SEDAN, BodyStyle.HATCHBACK, BodyStyle.CROSSOVER), 70);
-        return average(reliability, mpg, bodyStyle);
+        return average(mpg, bodyStyle);
     }
 
     private double scoreProject(Car car) {
@@ -91,8 +94,7 @@ public class UseCaseScorer {
 
     private double scoreStorage(Car car) {
         double value = 100 - scaleValue(car.getUsedMarketValue().doubleValue(), 3000, 30000);
-        double reliability = car.getReliabilityScore();
-        return average(value, reliability, 60);
+        return average(value, 60);
     }
 
     private double scoreHauling(Car car) {

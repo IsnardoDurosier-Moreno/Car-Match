@@ -3,7 +3,7 @@
 ## Current status
 
 - **Stage:** 1 (Recommendation engine), in progress. Stage 0 complete.
-- **Branch:** `stage-1-importance-weights` (PRs for engine fixes, flexible constraints, and no-Tesla merged)
+- **Branch:** `stage-1-meaningful-scores` (importance-weights PR #3 merged)
 
 ## Stage progress
 
@@ -12,7 +12,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | Stage | Focus | Progress |
 |---|---|---|
 | 0 | Setup | 100% |
-| 1 | Recommendation engine | **50%** (5 of 10) |
+| 1 | Recommendation engine | **70%** (7 of 10) |
 | 2 | SQL and database design | 0% |
 | 3 | JDBC | 0% |
 | 4 | Backend architecture | 0% |
@@ -28,8 +28,8 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 - [x] Requirements separated from preferences, incl. required/preferred budget min, MPG, horsepower (issue #3)
 - [x] Range-based budget fit replaces the undocumented sweet spot (issue #6)
 - [x] User importance weights (issue #1)
-- [ ] Criteria with nothing to measure don't inflate or distort scores (issue #4)
-- [ ] Reliability counted once (issue #5)
+- [x] Criteria with nothing to measure don't inflate or distort scores (issue #4)
+- [x] Reliability counted once (issue #5)
 - [ ] Per-criterion score breakdown returned with each recommendation
 - [ ] Recommendation explanations (issue #2)
 - [ ] Scoring methodology documented
@@ -73,8 +73,8 @@ Numbers are referenced in later work. Check off when resolved.
 - [x] 1. No user importance weights; `ScoringWeights.defaults()` is fixed.
 - [ ] 2. No explanations; sub-scores are computed then discarded in `RecommendationScorer.score`.
 - [x] 3. Requirements and preferences conflated: `preferredDrivetrains`/`preferredTransmissions` are hard filters in `CarFilter`, so the scorer's mismatch branch (30) and the over-budget branch are unreachable.
-- [ ] 4. Neutral defaults (70 performance, 75 drivetrain) inflate the match percentage when the user states no preference.
-- [ ] 5. Reliability counted twice (own 10% weight and inside `DAILY_DRIVING` use-case score).
+- [x] 4. Neutral defaults (70 performance, 75 drivetrain) inflate the match percentage when the user states no preference.
+- [x] 5. Reliability counted twice (own 10% weight and inside `DAILY_DRIVING` use-case score).
 - [x] 6. Budget "sweet spot" (70–90% of max) penalizes cheaper cars; undocumented. (Replaced by a range-based rule in issue #3.)
 - [x] 7. `getEffectivePrice` duplicated in `CarFilter` and `RecommendationScorer`.
 - [ ] 8. New/used decided by hardcoded `year >= 2024` in `Car.isNewModelYear`; unclear whether `Car` is a catalogue entry or an inventory listing.
@@ -179,3 +179,22 @@ Numbers are referenced in later work. Check off when resolved.
   performance weight (0.15). Economy cars score low on the hp scale, so match percentages drop ~10 points
   in the `Main` demo; top of the ranking is unchanged (Prius, Civic, Corolla). Revisit with issue #4.
 - API does not accept importance ratings yet (Stage 6).
+
+### 2026-12-25 (branch `stage-1-meaningful-scores`)
+- Issue #4 resolved: a criterion counts only if it can tell cars apart for this user
+  (`RecommendationScorer.applicableCriteria`). Drivetrain/transmission needs a preferred drivetrain or
+  transmission; performance needs a rating above 0 or a preferred hp range; all others always count.
+  Non-applicable criteria get weight 0 and the rest are rescaled (`ScoringWeights.from(ratings, applicable)`).
+  The constant-75 drivetrain branch was removed.
+- Issue #5 resolved (option A): reliability removed from the `DAILY_DRIVING` and `STORAGE` use-case formulas;
+  it now counts only through the RELIABILITY criterion, so rating it 0 removes it completely.
+- Exact-value tests recalculated for rescaled weights (drivetrain bonus 8.24, below-min budget 6.67,
+  MPG regression 0.47, hp below preference 4.17); arithmetic is written in each test.
+- New tests: drivetrain without a preference doesn't dilute the score (88 vs old 81.5), applicability rules
+  for drivetrain and performance, reliability rated 0 is ignored for daily driving, weight rescaling, and
+  fallback when only non-applicable criteria are rated. `mvn test`: 58/59 (Docker test only).
+- Demo: same top five; Prius back to 90.1% (default users are no longer scored on horsepower).
+- Known trade-off (option B, not done): MPG, horsepower, and aftermarket still appear both as their own
+  criteria and inside some use-case scores (DAILY_DRIVING, TRACK/RACE, PROJECT/SHOW_CAR). Removing them needs
+  per-use-case default ratings; to be described in the methodology doc.
+- Noted: `STORAGE` still averages in a constant 60, which compresses that score; left as-is (out of scope).

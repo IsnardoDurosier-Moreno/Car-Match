@@ -4,18 +4,24 @@ import com.dealership.preference.Criterion;
 
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Turns importance ratings (0-10) into weights that sum to 1.0.
  * <p>
- * Method (normalization): weight(c) = rating(c) / sum of all ratings.
+ * Method (normalization): weight(c) = rating(c) / sum of ratings of the applicable criteria.
  * Only relative importance matters: rating everything 10 equals rating everything 5.
  * A rating of 0 removes a criterion from the score.
  * <p>
+ * <b>Applicable criteria:</b> a criterion that can't tell cars apart for this user (e.g. drivetrain
+ * when the user has no drivetrain preference) is not applicable. It gets weight 0 and the remaining
+ * weights are scaled up to sum to 1, so it neither inflates nor deflates the match percentage.
+ * <p>
  * Criteria the user did not rate use {@link #DEFAULT_IMPORTANCE}. Those defaults are the
  * original fixed weights x 40, so a user who rates nothing gets the original weighting.
- * If every rating is 0 there is nothing to divide by, so the defaults are used instead.
+ * If every applicable rating is 0 there is nothing to divide by, so the defaults are used instead.
  */
 public final class ScoringWeights {
 
@@ -40,22 +46,39 @@ public final class ScoringWeights {
         this.weights = Collections.unmodifiableMap(weights);
     }
 
-    /** Weights for a user's ratings; unrated criteria fall back to the defaults. */
+    /** Weights for a user's ratings with every criterion applicable. */
     public static ScoringWeights from(Map<Criterion, Integer> userImportance) {
+        return from(userImportance, EnumSet.allOf(Criterion.class));
+    }
+
+    /**
+     * Weights for a user's ratings over the applicable criteria only; the rest get weight 0.
+     * Unrated criteria fall back to the defaults.
+     */
+    public static ScoringWeights from(Map<Criterion, Integer> userImportance, Set<Criterion> applicable) {
         Map<Criterion, Integer> ratings = new EnumMap<>(DEFAULT_IMPORTANCE);
         ratings.putAll(userImportance);
 
-        int total = ratings.values().stream().mapToInt(Integer::intValue).sum();
+        int total = sumOver(ratings, applicable);
         if (total == 0) {
             ratings = new EnumMap<>(DEFAULT_IMPORTANCE);
-            total = ratings.values().stream().mapToInt(Integer::intValue).sum();
+            total = sumOver(ratings, applicable);
         }
 
         Map<Criterion, Double> weights = new EnumMap<>(Criterion.class);
         for (Criterion criterion : Criterion.values()) {
-            weights.put(criterion, ratings.get(criterion) / (double) total);
+            boolean counts = applicable.contains(criterion) && total > 0;
+            weights.put(criterion, counts ? ratings.get(criterion) / (double) total : 0.0);
         }
         return new ScoringWeights(weights);
+    }
+
+    private static int sumOver(Map<Criterion, Integer> ratings, Set<Criterion> applicable) {
+        int sum = 0;
+        for (Criterion criterion : applicable) {
+            sum += ratings.get(criterion);
+        }
+        return sum;
     }
 
     /** The default weighting (no user ratings). */
