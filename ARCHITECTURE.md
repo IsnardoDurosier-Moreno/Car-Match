@@ -15,6 +15,8 @@ CarRepository ──► CarFilter ──────────► Recommendati
 `RecommendationEngine` orchestrates this pipeline. It loads all cars, filters, scores, sorts
 descending by score, and assigns ranks.
 
+The full scoring method (formulas, constants, worked examples, limitations) is in [SCORING.md](SCORING.md).
+
 ## Packages (`com.dealership`)
 
 | Package | Responsibility | Depends on Spring? |

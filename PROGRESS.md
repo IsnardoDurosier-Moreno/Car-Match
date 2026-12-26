@@ -2,8 +2,8 @@
 
 ## Current status
 
-- **Stage:** 1 (Recommendation engine), in progress. Stage 0 complete.
-- **Branch:** `stage-1-explanations` (score-breakdown PR #5 merged)
+- **Stage:** 1 (Recommendation engine) complete. Next: Stage 2 (SQL and database design).
+- **Branch:** `stage-1-methodology` (explanations PR #6 merged)
 
 ## Stage progress
 
@@ -12,7 +12,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | Stage | Focus | Progress |
 |---|---|---|
 | 0 | Setup | 100% |
-| 1 | Recommendation engine | **90%** (9 of 10) |
+| 1 | Recommendation engine | **100%** (10 of 10) |
 | 2 | SQL and database design | 0% |
 | 3 | JDBC | 0% |
 | 4 | Backend architecture | 0% |
@@ -32,7 +32,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 - [x] Reliability counted once (issue #5)
 - [x] Per-criterion score breakdown returned with each recommendation
 - [x] Recommendation explanations (issue #2)
-- [ ] Scoring methodology documented
+- [x] Scoring methodology documented ([SCORING.md](SCORING.md))
 
 ## Decisions
 
@@ -196,7 +196,7 @@ Numbers are referenced in later work. Check off when resolved.
 - Demo: same top five; Prius back to 90.1% (default users are no longer scored on horsepower).
 - Known trade-off (option B, not done): MPG, horsepower, and aftermarket still appear both as their own
   criteria and inside some use-case scores (DAILY_DRIVING, TRACK/RACE, PROJECT/SHOW_CAR). Removing them needs
-  per-use-case default ratings; to be described in the methodology doc.
+  per-use-case default ratings; described in SCORING.md section 10.
 - Noted: `STORAGE` still averages in a constant 60, which compresses that score; left as-is (out of scope).
 
 ### 2026-12-26 (branch `stage-1-score-breakdown`)
@@ -228,3 +228,19 @@ Numbers are referenced in later work. Check off when resolved.
   template, new-car price uses MSRP) and an engine test. `mvn test`: 75/76 (Docker test only).
 - Not done (by decision): comparisons between cars (Stage 8 comparison page); a "not considered" list;
   only the primary use case is named. Explanations not in the REST response yet (Stage 6).
+
+### 2026-12-26 (branch `stage-1-methodology`)
+- Added `SCORING.md` (for developers): plain-English summary, pipeline, requirements table, ratings/applicability/
+  weights, every criterion and use-case formula with constants, rounding and tie order, two worked examples
+  (default-ratings Civic = 77.1%, matching `Main`; custom-ratings Civic = 81.2%, asserted by `ScoreBreakdownTest`),
+  explanation rules, assumptions, known limitations, and a code/test map. Linked from README and ARCHITECTURE.
+- Documenting surfaced two small quirks, logged as limitations rather than changed: `STORAGE` uses the used market
+  value directly (not the effective price), and a primary use case repeated in the secondary set counts again.
+- A shopper-facing "how scoring works" page is planned for a later stage (likely Stage 8), based on the summary.
+- No code changes. `mvn test`: 75/76 (Docker test only).
+
+### Stage 1 complete (2026-12-26)
+Single price rule, requirements vs preferences, range-based budget, importance weights, applicability (no inflated
+scores), reliability counted once, per-criterion breakdown, explanations, exact-value tests, and SCORING.md.
+Test suite grew from 19 to 76 tests. Carried forward: catalogue-vs-listing (Stage 2); breakdown/explanations/ratings
+in the API (Stage 6); shopper scoring page (Stage 8); limitations in SCORING.md section 10 (Stage 9).
