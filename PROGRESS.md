@@ -2,8 +2,8 @@
 
 ## Current status
 
-- **Stage:** 2 (SQL and database design) complete. Next: Stage 3 (JDBC).
-- **Branch:** `stage-2-joins-and-docs` (seed-data PR #9 merged)
+- **Stage:** 3 (JDBC), in progress. Stages 0-2 complete.
+- **Branch:** `stage-3-jdbc` (joins-and-docs PR #10 merged)
 
 ## Stage progress
 
@@ -14,7 +14,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 0 | Setup | 100% |
 | 1 | Recommendation engine | **100%** (10 of 10) |
 | 2 | SQL and database design | **100%** (10 of 10) |
-| 3 | JDBC | 0% |
+| 3 | JDBC | **62%** (5 of 8) |
 | 4 | Backend architecture | 0% |
 | 5 | Vehicle data import (ETL) | 0% |
 | 6 | REST API (Spring Boot) | 0% |
@@ -49,6 +49,17 @@ Work order: item 1; then one PR for items 2-5 and 8; then 6-7; then 9-10.
 
 Deferred: consistent car IDs / `findById("c001")` (Stage 3); real towing capacity and MPGe vs MPG, issue #12 (Stage 5).
 
+### Stage 3 checklist
+Work order: one PR for items 1-5 (ids and tests), then one for items 6-8 (filter push-down).
+- [x] 1. JDBC walkthrough documented (ARCHITECTURE.md "JDBC walkthrough")
+- [x] 2. Database tests run without Docker (Testcontainers removed; `JdbcCarRepositoryTest` uses local PostgreSQL)
+- [x] 3. Stable public ids: `trims.public_id` ("c001") is the `Car` id in both repositories
+- [x] 4. `findById` never crashes: unknown/blank/malformed/injection ids return empty (404), not 500
+- [x] 5. Same order in both repositories, so the engine's results are identical (`RepositoryParityTest`)
+- [ ] 6. Hard filters in parameterized SQL (`CarRepository.findMatching`)
+- [ ] 7. Parity (SQL filter = `CarFilter`) and SQL-injection tests for filtering
+- [ ] 8. `Main` demo can run against PostgreSQL
+
 ## Decisions
 
 | Date | Decision |
@@ -63,6 +74,8 @@ Deferred: consistent car IDs / `findById("c001")` (Stage 3); real towing capacit
 | 2026-12-26 | `schema.sql` stays a build-from-scratch definition (`IF NOT EXISTS`); after schema changes, local databases are rebuilt with `reset.sql`. Versioned migrations (e.g. Flyway) deferred to Stage 7, when user data can't be reloaded. |
 | 2026-12-26 | **`Car` is a catalogue entry** at the trim level (make/model/year/trim, specs, MSRP, typical used value), not an inventory listing (one physical vehicle with VIN/mileage/asking price). `Car` gains `trim`. Real inventory, if ever needed, would be a separate `listings` table referencing `trims` (not planned). |
 | 2026-12-26 | **`cars.csv` is the single source of seed data** (option C): Java reads it for the in-memory repository; SQL loads it into a staging table and normalizes it with set-based upserts. Chosen over generating SQL from Java (option B). Trims not in the old SQL seed are "Base" placeholders until Stage 5. |
+| 2026-12-27 | **Public ids** keep the CSV's `c001` format (stored in `trims.public_id`); `trims.id` stays internal. Chosen over readable slugs (`2024-honda-civic-sport`), which are longer and change when a trim is renamed. |
+| 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
 ## Stage 0 checklist
@@ -105,12 +118,12 @@ Numbers are referenced in later work. Check off when resolved.
 - [x] 10. `CHECK (year <= 2026)` rejects 2027 model years.
 - [x] 11. Enum columns (`body_style`, `drivetrain`, `transmission`) are free text; bad values throw `IllegalArgumentException` from `CarRowMapper`.
 - [ ] 12. Towing uses `cargo_capacity_lbs`; Tesla "mpg" is MPGe (mixed units).
-- [ ] 13. Two data sources (44 cars in `CarSeedData`, 10 in `seed_cars.sql`) with different ID formats; JDBC `findById("c001")` causes `NumberFormatException` (HTTP 500). (Data sources unified via `cars.csv` in Stage 2; consistent IDs remain for Stage 3.)
+- [x] 13. Two data sources (44 cars in `CarSeedData`, 10 in `seed_cars.sql`) with different ID formats; JDBC `findById("c001")` causes `NumberFormatException` (HTTP 500). (Data sources unified via `cars.csv` in Stage 2; consistent public ids in Stage 3.)
 
 ### API, config, tests
 - [ ] 14. `budgetMin > budgetMax` not validated; builder `IllegalStateException` returns 500 instead of 400.
 - [ ] 15. `AppConfig` duplicates `DatabaseConfig`; its Hikari pool is not a Spring bean and is never closed.
-- [ ] 16. Scorer tests only check relative ordering; `UseCaseScorer` untested; JDBC test requires Docker.
+- [ ] 16. Scorer tests only check relative ordering; `UseCaseScorer` untested; JDBC test requires Docker. (Exact-value scorer tests added in Stage 1; Docker requirement removed in Stage 3; `UseCaseScorer` still has no direct tests.)
 
 ## Log
 
@@ -337,3 +350,20 @@ year; `Car` defined as a catalogue entry (with `trim`); `cars.csv` as the single
 schema, seed-consistency, and JOIN-practice tests against real PostgreSQL; database design documented.
 Test suite grew from 76 to 105 tests. Carried forward: consistent car ids and `findById("c001")`, filters in SQL, the
 Docker-only test (Stage 3); MPGe vs MPG and real towing data (Stage 5); migrations (Stage 7); unenforced value rules (Stage 9).
+
+### 2026-12-27 (Stage 3 start, branch `stage-3-jdbc`: items 1-5)
+- Stage 2 final: 100%. Stage 3 checklist (8 items) approved; public ids in `c001` format; Testcontainers removed.
+- Schema: `trims.public_id VARCHAR(50) NOT NULL UNIQUE`; `seed_cars.sql` loads it from the CSV's `id` column (and the
+  upsert updates it). Local `car_dealership` rebuilt (reset + schema + load_seed): 44 trims, c001-c044.
+- `JdbcCarRepository`: one shared six-table `SELECT_CARS`; `findAll` orders by `public_id COLLATE "C"`; `findById`
+  matches `public_id` with a `?` placeholder (no more `Integer.parseInt`), returns empty for null/blank ids. Comments walk
+  through the four JDBC layers. `CarRowMapper` reads `public_id`.
+- `CarRepository` contract documented: `findAll` ordered by id; `findById` empty for bad input, never throws.
+  `InMemoryCarRepository` sorts by id and handles a null id.
+- Tests: `JdbcCarRepositoryTest` rewritten for local PostgreSQL (11: 44 cars in id order, ids equal in-memory, c001 is the
+  Civic Sport, 7 bad ids incl. two injection strings return empty with tables untouched, null id). New
+  `RepositoryParityTest` (4 users: same ranks, ids, percentages, tie order). `SchemaTest` +2 (duplicate and missing
+  `public_id`). `SeedConsistencyTest` now also compares ids.
+  Mutation check: reversing the database sort made 4 tests fail, including parity (tied Civic/CR-V at 53.4% swapped).
+- pom: Testcontainers dependencies removed.
+- `mvn test`: **121 tests, 0 failures, 0 errors, 0 skipped** (first fully green build).

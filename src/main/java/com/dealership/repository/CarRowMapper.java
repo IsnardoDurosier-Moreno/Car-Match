@@ -13,7 +13,7 @@ public class CarRowMapper {
 
     public Car mapRow(ResultSet rs) throws SQLException {
         return new Car(
-                String.valueOf(rs.getInt("trim_id")),
+                rs.getString("public_id"),
                 rs.getString("make_name"),
                 rs.getString("model_name"),
                 rs.getString("trim_name"),

@@ -85,7 +85,7 @@ makes ──1:N──► models ──1:N──► model_years ──1:N──�
 makes        (id PK, name UQ, discontinued, discontinued_year)
 models       (id PK, make_id FK→makes, name)                    UQ(make_id, name)
 model_years  (id PK, model_id FK→models, year)                  UQ(model_id, year)
-trims        (id PK, model_year_id FK→model_years, trim_name, body_style)
+trims        (id PK, model_year_id FK→model_years, public_id UQ, trim_name, body_style)
                                                                 UQ(model_year_id, trim_name)
 car_specs    (trim_id PK+FK→trims, horsepower, mpg_city, mpg_highway, reliability_score, drivetrain,
               engine_cylinders, transmission, aftermarket_support, seating_capacity, cargo_capacity_lbs)
@@ -102,12 +102,17 @@ updated independently (e.g. by the Stage 5 importer).
 | `makes` | manufacturer | `name` | `discontinued` + `discontinued_year` (NULL if active) |
 | `models` | model of a make | `(make_id, name)` | "Civic" exists once per make |
 | `model_years` | model in one year | `(model_id, year)` | |
-| `trims` | **catalogue entry** (one `Car`) | `(model_year_id, trim_name)` | `trims.id` is the `Car` id in JDBC mode |
+| `trims` | **catalogue entry** (one `Car`) | `(model_year_id, trim_name)`, `public_id` | `public_id` ("c001") is the `Car` id in both modes |
 | `car_specs` | trim | `trim_id` (PK) | specs used by filtering and scoring |
 | `pricing` | trim | `trim_id` (PK) | typical MSRP and used value |
 
 Surrogate keys (`SERIAL id`) are what foreign keys point at; natural keys (the UNIQUE columns) are what stop
 duplicates and what the seed loader matches on (`ON CONFLICT`).
+
+**Internal vs public ids.** `trims.id` is internal: it exists for joins and changes every time the database is
+rebuilt. `trims.public_id` (from `cars.csv`'s `id` column, e.g. "c001") is the car's identity outside the
+database: `Car.getId()`, API URLs (`/api/cars/c001`), and the same value in the in-memory repository. It never
+changes on reload, so links and saved references stay valid.
 
 ### Constraints
 
@@ -149,12 +154,50 @@ cars.csv ──\copy──► car_seed (TEMP, flat) ──INSERT…SELECT DISTIN
 ```
 
 Reading back is the reverse: `JdbcCarRepository` joins the six tables into one row per trim, and `CarRowMapper` turns
-it into a `Car`. Practice queries on this schema, each checked by `JoinPracticeTest`, are in
+it into a `Car` (see the JDBC walkthrough below). Practice queries on this schema, each checked by `JoinPracticeTest`, are in
 [sql/join_practice.sql](sql/join_practice.sql).
 
 **Schema changes:** `IF NOT EXISTS` skips existing tables, so new constraints don't reach an existing database;
 rebuild with `reset.sql` + `schema.sql` + `load_seed.sql`. That is fine while the database holds only reloadable
 catalogue data. Versioned migrations (e.g. Flyway) are planned for Stage 7, when user data appears.
+
+## JDBC walkthrough
+
+JDBC is Java's standard API for SQL databases; the PostgreSQL driver (`org.postgresql`) implements it.
+`JdbcCarRepository` uses it in four layers:
+
+| Layer | Where | What it does |
+|---|---|---|
+| `DataSource` | `DatabaseConfig` (plain Java) / `AppConfig` (Spring) | A **connection pool** (HikariCP, up to 10 connections). Opening a database connection takes a network handshake and a login; the pool keeps connections open and lends them out. |
+| `Connection` | `dataSource.getConnection()` | One session with PostgreSQL, borrowed for one method call. |
+| `PreparedStatement` | `conn.prepareStatement(SQL)` | The SQL text with `?` placeholders. Values are attached with `setString(1, id)` and sent **separately** from the SQL, so input can never change the query (no SQL injection). |
+| `ResultSet` + `CarRowMapper` | `stmt.executeQuery()`, `rs.next()`, `rs.getString("make_name")` | A cursor over the result rows. `next()` moves to the next row (false after the last); `CarRowMapper` reads one row's columns by name into a `Car`. |
+
+```java
+try (Connection conn = dataSource.getConnection();           // borrow from the pool
+     PreparedStatement stmt = conn.prepareStatement(FIND_BY_ID_SQL)) {
+    stmt.setString(1, id);                                    // first ? = the id, sent as data
+    try (ResultSet rs = stmt.executeQuery()) {
+        return rs.next() ? Optional.of(rowMapper.mapRow(rs)) : Optional.empty();
+    }
+} catch (SQLException e) {
+    throw new RepositoryException("Failed to find car by id: " + id, e);
+}
+```
+
+- **try-with-resources** closes the `ResultSet`, `PreparedStatement`, and `Connection` in reverse order, also when an
+  exception is thrown. Closing a pooled connection returns it to the pool; forgetting to close one would leak it until
+  the pool runs dry and every request hangs.
+- **Errors:** a `SQLException` is wrapped in `RepositoryException` (unchecked), so callers don't depend on JDBC types.
+  Turning it into a proper HTTP error is Stage 4.
+- **Bad input is not an error:** `findById` with an unknown, blank, or malformed id returns `Optional.empty()` (HTTP
+  404 in the API). Before Stage 3 it parsed the id as a number, so `findById("c001")` threw and the API answered 500.
+- **One query, two uses:** `SELECT_CARS` (the six-table join) is shared by `findAll` (`ORDER BY t.public_id COLLATE "C"`)
+  and `findById` (`WHERE t.public_id = ?`). `COLLATE "C"` sorts by character codes like Java's `String.compareTo`, so
+  both repositories return cars in the same order.
+- **Same behavior as in-memory:** the `CarRepository` contract (ordered by id, empty for bad ids) is checked by
+  `JdbcCarRepositoryTest`, and `RepositoryParityTest` runs the whole engine on both repositories and requires
+  identical rankings, percentages, and tie order.
 
 ## Assumptions
 

@@ -16,9 +16,7 @@ A Java-based car recommendation engine that ranks vehicles against user preferen
 mvn test
 ```
 
-`JdbcCarRepositoryTest` uses Testcontainers and needs Docker running. Without Docker, that test fails and the rest of the suite still runs.
-
-`SchemaTest` checks the database constraints against a local PostgreSQL server, using `DB_URL`, `DB_USER`, and `DB_PASSWORD` (same defaults as the app). It creates and drops its own `car_dealership_test` database and never touches your data. Without a reachable server it is skipped.
+The database tests (`JdbcCarRepositoryTest`, `RepositoryParityTest`, `SchemaTest`, `SeedConsistencyTest`, `JoinPracticeTest`) run against a local PostgreSQL server, using `DB_URL`, `DB_USER`, and `DB_PASSWORD` (same defaults as the app). They create and drop their own `car_dealership_test` database and never touch your data. Without a reachable server they are skipped, not failed. Docker is not needed.
 
 After `schema.sql` changes, rebuild a local database with `src/main/resources/db/reset.sql` (development only: drops all tables), then rerun `schema.sql` and `load_seed.sql`.
 
