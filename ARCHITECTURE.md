@@ -73,6 +73,9 @@ Entry points: `Main` (console demo, no Spring) and `CarDealershipApplication` (S
 12. **One source of seed data.** `src/main/resources/db/cars.csv` (one flat row per car). `CarSeedData` reads it for
     the in-memory repository; `load_seed.sql` copies it into a staging table and `seed_cars.sql` normalizes it into
     the six tables. `SeedConsistencyTest` checks both paths produce the same cars.
+13. **Business rules are validated in the core, not only at the edge.** `UserPreferences.build()` checks every rule
+    and throws one `InvalidPreferencesException` listing all problems, so `Main`, the API, and future saved profiles
+    all get the same rules. The API's request object only checks shape (present, right type). See "Validation rules".
 
 ## Database (PostgreSQL)
 
@@ -205,6 +208,28 @@ try (Connection conn = dataSource.getConnection();           // borrow from the 
 - **Same behavior as in-memory:** the `CarRepository` contract (ordered by id, empty for bad ids) is checked by
   `JdbcCarRepositoryTest`, and `RepositoryParityTest` runs the whole engine on both repositories and requires
   identical rankings, percentages, and tie order.
+
+## Validation rules
+
+Checked by `UserPreferences.build()`; every broken rule is reported at once, in field order, as
+`InvalidPreferencesException.violations()` (field + message). The guiding rule: **reject contradictions and
+meaningless values; accept requests that make sense but match nothing.** "Min 400 hp, max 200 hp" can never match and
+is almost certainly a typo, so it is rejected. "At least 20 seats" is a fair question whose honest answer is "no
+cars", so it is valid and returns an empty list.
+
+| Field | Rule | Message example |
+|---|---|---|
+| `budgetMax` | required, greater than 0 | `budgetMax must be greater than 0` |
+| `requiredBudgetMin`, `preferredBudgetMin` | 0 or more; at most `budgetMax` (issue #14) | `preferredBudgetMin must be at most budgetMax (30000)` |
+| `minPassengers` | at least 1 | `minPassengers must be at least 1` |
+| `condition`, `primaryUseCase` | required | `primaryUseCase is required` |
+| `requiredMinMpg`, `preferredMinMpg` | greater than 0 when set | `requiredMinMpg must be greater than 0` |
+| horsepower (required and preferred min/max) | greater than 0 when set; min at most max | `requiredMinHorsepower must be at most requiredMaxHorsepower (200)` |
+| every set (body types, drivetrains, transmissions, secondary use cases) | no null elements (e.g. JSON `[null]`) | `requiredDrivetrains must not contain empty values` |
+| `importance` | each rating 0-10 | `importance.PERFORMANCE must be 0-10, was 11` |
+
+Not an error, but cleaned up: a primary use case also listed as a secondary is removed from the secondaries, so it is
+not counted twice. A null criterion passed to `importance()` is a programming error and fails immediately.
 
 ## Assumptions
 

@@ -2,8 +2,8 @@
 
 ## Current status
 
-- **Stage:** 3 (JDBC) complete once `stage-3-sql-filters` is merged. Stages 0-2 complete. Next: Stage 4.
-- **Branch:** `stage-3-sql-filters` (built on `stage-3-jdbc`)
+- **Stage:** 4 (Backend architecture), in progress. Stages 0-3 complete.
+- **Branch:** `stage-4-validation` (Stage 3 PRs #11 and #12 merged)
 
 ## Stage progress
 
@@ -15,7 +15,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 1 | Recommendation engine | **100%** (10 of 10) |
 | 2 | SQL and database design | **100%** (10 of 10) |
 | 3 | JDBC | **100%** (8 of 8) |
-| 4 | Backend architecture | 0% |
+| 4 | Backend architecture | **56%** (5 of 9) |
 | 5 | Vehicle data import (ETL) | 0% |
 | 6 | REST API (Spring Boot) | 0% |
 | 7 | Users and saved data | 0% |
@@ -60,6 +60,18 @@ Work order: one PR for items 1-5 (ids and tests), then one for items 6-8 (filter
 - [x] 7. Parity (SQL filter = `CarFilter`) and SQL-injection tests for filtering
 - [x] 8. `Main` demo can run against PostgreSQL
 
+### Stage 4 checklist
+Work order: PR 1 = items 1-5 (plain Java), PR 2 = items 6-9 (API error handling).
+- [x] 1. Validation rules decided and documented (ARCHITECTURE.md "Validation rules")
+- [x] 2. `InvalidPreferencesException` lists every broken rule; `UserPreferences.build()` validates (issue #14 in the core)
+- [x] 3. Primary use case removed from secondary use cases (no double counting)
+- [x] 4. Service-layer tests for `RecommendationEngine` with fake repositories
+- [x] 5. Direct `UseCaseScorer` tests with exact values (issue #16)
+- [ ] 6. `GlobalExceptionHandler`: 400 / 404 / 503 / 500 with one error body format; API field names
+- [ ] 7. 5xx logged with cause; response bodies never show internals
+- [ ] 8. MockMvc tests for every error path
+- [ ] 9. Docs: "Validation and errors", issue #14 closed
+
 ## Decisions
 
 | Date | Decision |
@@ -76,6 +88,8 @@ Work order: one PR for items 1-5 (ids and tests), then one for items 6-8 (filter
 | 2026-12-26 | **`cars.csv` is the single source of seed data** (option C): Java reads it for the in-memory repository; SQL loads it into a staging table and normalizes it with set-based upserts. Chosen over generating SQL from Java (option B). Trims not in the old SQL seed are "Base" placeholders until Stage 5. |
 | 2026-12-27 | **Public ids** keep the CSV's `c001` format (stored in `trims.public_id`); `trims.id` stays internal. Chosen over readable slugs (`2024-honda-civic-sport`), which are longer and change when a trim is renamed. |
 | 2026-12-27 | **Hard requirements are filtered in SQL** by `JdbcCarRepository.findMatching`; the engine still runs `CarFilter` afterwards as a cheap safety net. `CarRepository.findMatching` has a default (filter in Java) so the in-memory and test repositories need no change. The current year is passed in, so SQL and Java use the same new-vs-used rule. |
+| 2026-12-27 | **Validation lives in the core** (`UserPreferences.build()`), reporting every problem at once. Rule: reject contradictions and meaningless values; requests that make sense but match nothing are valid (empty result). |
+| 2026-12-27 | Stage 4 touches only `GlobalExceptionHandler` (and its tests) in the Spring layer, since "400 vs 500" is a Stage 4 outcome; `AppConfig` and the request mapping wait for Stage 6. |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -122,9 +136,9 @@ Numbers are referenced in later work. Check off when resolved.
 - [x] 13. Two data sources (44 cars in `CarSeedData`, 10 in `seed_cars.sql`) with different ID formats; JDBC `findById("c001")` causes `NumberFormatException` (HTTP 500). (Data sources unified via `cars.csv` in Stage 2; consistent public ids in Stage 3.)
 
 ### API, config, tests
-- [ ] 14. `budgetMin > budgetMax` not validated; builder `IllegalStateException` returns 500 instead of 400.
+- [ ] 14. `budgetMin > budgetMax` not validated; builder `IllegalStateException` returns 500 instead of 400. (Validated in the core in Stage 4 PR 1; the API's 400 comes in PR 2.)
 - [ ] 15. `AppConfig` duplicates `DatabaseConfig`; its Hikari pool is not a Spring bean and is never closed.
-- [ ] 16. Scorer tests only check relative ordering; `UseCaseScorer` untested; JDBC test requires Docker. (Exact-value scorer tests added in Stage 1; Docker requirement removed in Stage 3; `UseCaseScorer` still has no direct tests.)
+- [x] 16. Scorer tests only check relative ordering; `UseCaseScorer` untested; JDBC test requires Docker. (Exact-value scorer tests added in Stage 1; Docker requirement removed in Stage 3; `UseCaseScorer` exact-value tests added in Stage 4.)
 
 ## Log
 
@@ -394,3 +408,20 @@ Stage 3 final: 100% (8 of 8). Public `c001` ids everywhere, `findById` safe for 
 hard requirements filtered in parameterized SQL with proven parity, and a demo on PostgreSQL. Tests grew from 105 to 156.
 Carried forward: failing database calls still surface as a bare 500, and budget validation (#14) in Stage 4;
 `AppConfig` duplicating `DatabaseConfig` (#15) in Stage 6.
+
+### 2026-12-27 (Stage 4 start, branch `stage-4-validation`: PR 1, items 1-5)
+- Stage 3 final: 100%. Stage 4 checklist (9 items, 2 PRs) approved.
+- New `preference/InvalidPreferencesException` (extends `IllegalArgumentException`) with `violations()`
+  (`Violation(field, message)`). `UserPreferences.build()` collects every broken rule in field order; replaces the old
+  `IllegalStateException`s. Out-of-range importance ratings are now reported by `build()` with the rest (a later valid
+  rating for the same criterion replaces an invalid one); a null criterion still fails immediately.
+- Rules: see ARCHITECTURE.md "Validation rules". Not validated on purpose: requests that are impossible but sensible
+  (20 seats, 2000 hp) and relations between required and preferred values (required MPG 20, preferred 30 is fine).
+- `UserPreferences` removes the primary use case from the secondaries (SCORING.md limitation 5 fixed).
+- Tests: `UserPreferencesTest` rewritten (23: every rule, boundaries, field order, message, cleanup).
+  New `RecommendationEngineServiceTest` (6, fake repositories: database failure passes through unchanged, safety net
+  drops a car a faulty repository returned, the filter's year reaches the repository, ties keep repository order,
+  empty catalogue, ranks). New `UseCaseScorerTest` (11: exact values for all 8 use cases incl. clamping and the
+  match branches, range check, secondaries at half weight).
+- Mutation checks: removing the engine's safety net and allowing budget min > max were each caught.
+- `mvn clean test`: **191 tests, 0 failures, 0 errors, 0 skipped**.
