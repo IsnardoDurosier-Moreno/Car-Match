@@ -192,7 +192,7 @@ try (Connection conn = dataSource.getConnection();           // borrow from the 
   exception is thrown. Closing a pooled connection returns it to the pool; forgetting to close one would leak it until
   the pool runs dry and every request hangs.
 - **Errors:** a `SQLException` is wrapped in `RepositoryException` (unchecked), so callers don't depend on JDBC types.
-  Turning it into a proper HTTP error is Stage 4.
+  The API answers it with 503 (see "Errors and status codes").
 - **Bad input is not an error:** `findById` with an unknown, blank, or malformed id returns `Optional.empty()` (HTTP
   404 in the API). Before Stage 3 it parsed the id as a number, so `findById("c001")` threw and the API answered 500.
 - **One query, two uses:** `SELECT_CARS` (the six-table join) is shared by `findAll` (`ORDER BY t.public_id COLLATE "C"`)
@@ -230,6 +230,38 @@ cars", so it is valid and returns an empty list.
 
 Not an error, but cleaned up: a primary use case also listed as a secondary is removed from the secondaries, so it is
 not counted twice. A null criterion passed to `importance()` is a programming error and fails immediately.
+
+## Errors and status codes
+
+`api/GlobalExceptionHandler` turns every exception into a response with one body format, `ApiError`:
+
+```json
+{"status": 400, "error": "Invalid preferences", "message": "The request has 1 problem.",
+ "violations": [{"field": "budgetMin", "message": "must be at most budgetMax (30000)"}]}
+```
+
+| Situation | Exception | Status | Body |
+|---|---|---|---|
+| required request field missing (shape) | `MethodArgumentNotValidException` (`@Valid`) | 400 | "Invalid request" + violations |
+| business rule broken (see "Validation rules") | `InvalidPreferencesException` | 400 | "Invalid preferences" + violations, with API field names |
+| unknown enum value, wrong type | `HttpMessageNotReadableException` (Jackson cause) | 400 | "Unreadable request" + the field, and the allowed values for an enum |
+| body is not JSON | `HttpMessageNotReadableException` | 400 | "The request body is not valid JSON." |
+| unknown car id | (none; `findById` is empty) | 404 | empty body for now (the controller is reworked in Stage 6) |
+| wrong method, content type, unknown path | Spring's own `ErrorResponse` exceptions | 405 / 415 / 404 | Spring's short reason |
+| database unreachable or failing | `RepositoryException` | 503 | fixed message: try again later |
+| anything else | any other exception | 500 | fixed message: "Something went wrong on our side." |
+
+- **Whose fault:** 4xx means the request is wrong and can be explained in detail; 5xx means ours. 503 (not 500) for
+  the database because it is not a bug and retrying later may work.
+- **Nothing internal leaks:** 5xx bodies are fixed sentences. The exception, its cause (e.g. the `SQLException`), and
+  the stack trace are logged with SLF4J instead. `ApiErrorHandlingTest` asserts that a fake "connection refused:
+  db-host:5432" is in the log and not in the response.
+- **API field names:** the core reports `UserPreferences` names; `ApiFieldNames` translates the four that differ in
+  the request (`preferredBudgetMin` -> `budgetMin`, `requiredMinHorsepower` -> `minHorsepower`,
+  `requiredMaxHorsepower` -> `maxHorsepower`, `requiredMinMpg` -> `minMpg`), in the field and inside messages.
+- **The catch-all keeps Spring's statuses:** a plain `@ExceptionHandler(Exception.class)` would also catch Spring's
+  405/415/404 exceptions and wrongly answer 500. They implement `ErrorResponse`, which carries their status, so the
+  handler uses it.
 
 ## Assumptions
 
