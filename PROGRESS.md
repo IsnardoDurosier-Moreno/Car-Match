@@ -2,8 +2,8 @@
 
 ## Current status
 
-- **Stage:** 4 (Backend architecture), in progress. Stages 0-3 complete.
-- **Branch:** `stage-4-validation` (Stage 3 PRs #11 and #12 merged)
+- **Stage:** 4 (Backend architecture) complete once both Stage 4 PRs are merged. Stages 0-3 complete. Next: Stage 5.
+- **Branch:** `stage-4-api-errors` (built on `stage-4-validation`, PR 1)
 
 ## Stage progress
 
@@ -15,7 +15,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 1 | Recommendation engine | **100%** (10 of 10) |
 | 2 | SQL and database design | **100%** (10 of 10) |
 | 3 | JDBC | **100%** (8 of 8) |
-| 4 | Backend architecture | **56%** (5 of 9) |
+| 4 | Backend architecture | **100%** (9 of 9) |
 | 5 | Vehicle data import (ETL) | 0% |
 | 6 | REST API (Spring Boot) | 0% |
 | 7 | Users and saved data | 0% |
@@ -67,10 +67,10 @@ Work order: PR 1 = items 1-5 (plain Java), PR 2 = items 6-9 (API error handling)
 - [x] 3. Primary use case removed from secondary use cases (no double counting)
 - [x] 4. Service-layer tests for `RecommendationEngine` with fake repositories
 - [x] 5. Direct `UseCaseScorer` tests with exact values (issue #16)
-- [ ] 6. `GlobalExceptionHandler`: 400 / 404 / 503 / 500 with one error body format; API field names
-- [ ] 7. 5xx logged with cause; response bodies never show internals
-- [ ] 8. MockMvc tests for every error path
-- [ ] 9. Docs: "Validation and errors", issue #14 closed
+- [x] 6. `GlobalExceptionHandler`: 400 / 404 / 503 / 500 with one error body format; API field names
+- [x] 7. 5xx logged with cause; response bodies never show internals
+- [x] 8. MockMvc tests for every error path
+- [x] 9. Docs: "Validation and errors", issue #14 closed
 
 ## Decisions
 
@@ -90,6 +90,7 @@ Work order: PR 1 = items 1-5 (plain Java), PR 2 = items 6-9 (API error handling)
 | 2026-12-27 | **Hard requirements are filtered in SQL** by `JdbcCarRepository.findMatching`; the engine still runs `CarFilter` afterwards as a cheap safety net. `CarRepository.findMatching` has a default (filter in Java) so the in-memory and test repositories need no change. The current year is passed in, so SQL and Java use the same new-vs-used rule. |
 | 2026-12-27 | **Validation lives in the core** (`UserPreferences.build()`), reporting every problem at once. Rule: reject contradictions and meaningless values; requests that make sense but match nothing are valid (empty result). |
 | 2026-12-27 | Stage 4 touches only `GlobalExceptionHandler` (and its tests) in the Spring layer, since "400 vs 500" is a Stage 4 outcome; `AppConfig` and the request mapping wait for Stage 6. |
+| 2026-12-27 | **Database failures answer 503**, not 500: not a bug, and retrying may work. Every error uses the `ApiError` body; 5xx bodies are fixed sentences and the details are logged. |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -136,7 +137,7 @@ Numbers are referenced in later work. Check off when resolved.
 - [x] 13. Two data sources (44 cars in `CarSeedData`, 10 in `seed_cars.sql`) with different ID formats; JDBC `findById("c001")` causes `NumberFormatException` (HTTP 500). (Data sources unified via `cars.csv` in Stage 2; consistent public ids in Stage 3.)
 
 ### API, config, tests
-- [ ] 14. `budgetMin > budgetMax` not validated; builder `IllegalStateException` returns 500 instead of 400. (Validated in the core in Stage 4 PR 1; the API's 400 comes in PR 2.)
+- [x] 14. `budgetMin > budgetMax` not validated; builder `IllegalStateException` returns 500 instead of 400. (Validated in the core in Stage 4 PR 1; answered with 400 by the API in PR 2.)
 - [ ] 15. `AppConfig` duplicates `DatabaseConfig`; its Hikari pool is not a Spring bean and is never closed.
 - [x] 16. Scorer tests only check relative ordering; `UseCaseScorer` untested; JDBC test requires Docker. (Exact-value scorer tests added in Stage 1; Docker requirement removed in Stage 3; `UseCaseScorer` exact-value tests added in Stage 4.)
 
@@ -425,3 +426,27 @@ Carried forward: failing database calls still surface as a bare 500, and budget 
   match branches, range check, secondaries at half weight).
 - Mutation checks: removing the engine's safety net and allowing budget min > max were each caught.
 - `mvn clean test`: **191 tests, 0 failures, 0 errors, 0 skipped**.
+
+### 2026-12-27 (branch `stage-4-api-errors`: PR 2, items 6-9)
+- Built on `stage-4-validation` (PR 1 not merged yet).
+- New `api/ApiError` (status, error, message, violations; empty violations left out) and `api/ApiFieldNames`
+  (core -> API field names, also inside messages). `GlobalExceptionHandler` rewritten: `@Valid` shape errors and
+  `InvalidPreferencesException` -> 400 with violations; `HttpMessageNotReadableException` -> 400 naming the field and,
+  for enums, the allowed values (from Jackson's `InvalidFormatException`), or "not valid JSON"; `RepositoryException`
+  -> 503; anything else -> 500. 5xx are logged (SLF4J) with cause; bodies are fixed sentences.
+- Found while designing: a catch-all `Exception` handler would turn Spring's 405/415/404 into 500. Spring's MVC
+  exceptions implement `ErrorResponse`, so the catch-all keeps their status.
+- Tests: new `ApiErrorHandlingTest` (14, MockMvc with `@MockBean` engine and repository; `OutputCaptureExtension`
+  proves 5xx details reach the log but not the response). Existing `RecommendationControllerTest` unchanged (5 pass).
+  Mutation checks: ignoring Spring's status (405 and 415 tests failed); dropping field-name translation (3 failed).
+- Real app check (`CarDealershipApplication` on port 8099, in-memory): budget min > max, `"SEDNA"`, broken JSON,
+  GET on a POST endpoint, and an unknown path gave the documented 400/400/400/405/404 bodies; a valid request 200.
+  A real database outage was not simulated (the pool connects at startup); the 503 path is covered by the mocks.
+- Not changed: 404 for an unknown car id keeps its empty body (controller is Stage 6).
+- `mvn clean test`: **205 tests, 0 failures, 0 errors, 0 skipped**.
+
+### Stage 4 complete (2026-12-27)
+Stage 4 final: 100% (9 of 9). Business rules validated in the core with every problem reported at once; consistent
+API errors with honest status codes and no leaked internals; service-layer and use-case tests. Tests grew from 156
+to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `DatabaseConfig` (#15) and the 404 body
+(Stage 6); MPGe and towing data (#12, Stage 5).
