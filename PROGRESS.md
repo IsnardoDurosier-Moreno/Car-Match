@@ -2,8 +2,8 @@
 
 ## Current status
 
-- **Stage:** 2 (SQL and database design), in progress. Stages 0-1 complete.
-- **Branch:** `stage-2-seed-data` (schema PR #8 merged)
+- **Stage:** 2 (SQL and database design) complete. Next: Stage 3 (JDBC).
+- **Branch:** `stage-2-joins-and-docs` (seed-data PR #9 merged)
 
 ## Stage progress
 
@@ -13,7 +13,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 |---|---|---|
 | 0 | Setup | 100% |
 | 1 | Recommendation engine | **100%** (10 of 10) |
-| 2 | SQL and database design | **80%** (8 of 10) |
+| 2 | SQL and database design | **100%** (10 of 10) |
 | 3 | JDBC | 0% |
 | 4 | Backend architecture | 0% |
 | 5 | Vehicle data import (ETL) | 0% |
@@ -44,8 +44,8 @@ Work order: item 1; then one PR for items 2-5 and 8; then 6-7; then 9-10.
 - [x] 6. Catalogue vs listing decided, documented, reflected in schema if needed (issue #8 carry-over)
 - [x] 7. Single source of seed data for in-memory and database (issue #13)
 - [x] 8. Schema tests run by `mvn test` against real PostgreSQL
-- [ ] 9. JOIN practice: user writes the queries, Claude reviews
-- [ ] 10. Database design documented in ARCHITECTURE.md (diagram, tables, constraints)
+- [x] 9. JOIN practice ([sql/join_practice.sql](sql/join_practice.sql)): Claude wrote the queries, user reviews (user's choice)
+- [x] 10. Database design documented in ARCHITECTURE.md (diagram, tables, constraints)
 
 Deferred: consistent car IDs / `findById("c001")` (Stage 3); real towing capacity and MPGe vs MPG, issue #12 (Stage 5).
 
@@ -312,3 +312,28 @@ in the API (Stage 6); shopper scoring page (Stage 8); limitations in SCORING.md 
   deliberate column swap in `seed_cars.sql` made it fail. `JdbcCarRepositoryTest` (Docker) now uses the same loader.
 - `mvn test`: 93 tests, 92 pass; the only error is the Docker-only `JdbcCarRepositoryTest`. Demo scores unchanged.
 - Not done: consistent ids between in-memory ("c001") and database (trim number) remain Stage 3.
+
+### 2026-12-26 (branch `stage-2-joins-and-docs`: items 9-10)
+- Workflow change (user): no more "check your understanding" questions; for practice exercises Claude writes the
+  code/SQL and the user reviews it.
+- Item 9: `sql/join_practice.sql`, 12 read-only queries, each with question, concept, and real result: INNER JOIN chain,
+  GROUP BY/COUNT, HAVING, LEFT JOIN anti-join, NOT EXISTS, filtering on a joined table, computed columns + LIMIT,
+  window function (ROW_NUMBER over PARTITION BY) in a CTE, join to a per-group aggregate, self-join, CASE bands,
+  and a Stage 3 preview applying a user's requirements in WHERE.
+  - Every result was run against the real database. Two first guesses were wrong and corrected from the actual output
+    (Q10: 6 pairs, not 10; Q12: 9 cars, not 7).
+  - Q8 surfaces issue #12 plainly: the "best mpg" sedan is the Tesla Model 3 at 132, which is MPGe.
+  - New `JoinPracticeTest`: one dynamic test per query (Q1-Q12) on the throwaway database; checks each query still runs
+    and each `-- expect: N rows` line matches. A deliberately wrong count failed with "Q2 row count expected 21 but was 22".
+- Item 10: ARCHITECTURE.md "Database (PostgreSQL)" section: relationship diagram and columns, table purposes and natural
+  keys, surrogate vs natural keys, constraints table (and what is not enforced yet), indexes (every join column is
+  covered by a PK or a UNIQUE index), files and loading flow, schema-change policy. Packages table brought up to date
+  (`policy`, `explanation`, `ScoreBreakdown`, `ExcludedMakesCarRepository`, `CarSeedData`).
+- `mvn test`: 105 tests, 104 pass; the only error is the Docker-only `JdbcCarRepositoryTest`.
+
+### Stage 2 complete (2026-12-26)
+PostgreSQL 16 installed and used hands-on; rerunnable schema with unique trims, enum CHECKs, and a non-expiring model
+year; `Car` defined as a catalogue entry (with `trim`); `cars.csv` as the single seed source loaded by set-based SQL;
+schema, seed-consistency, and JOIN-practice tests against real PostgreSQL; database design documented.
+Test suite grew from 76 to 105 tests. Carried forward: consistent car ids and `findById("c001")`, filters in SQL, the
+Docker-only test (Stage 3); MPGe vs MPG and real towing data (Stage 5); migrations (Stage 7); unenforced value rules (Stage 9).

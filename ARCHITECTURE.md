@@ -21,13 +21,15 @@ The full scoring method (formulas, constants, worked examples, limitations) is i
 
 | Package | Responsibility | Depends on Spring? |
 |---|---|---|
-| `model` | `Car` (immutable), enums, `CarRecommendation` | No |
-| `preference` | `UserPreferences` (Builder pattern), `VehicleUseCase` | No |
+| `model` | `Car` (immutable catalogue entry), enums, `CarRecommendation` | No |
+| `preference` | `UserPreferences` (Builder pattern), `Criterion`, `VehicleUseCase` | No |
+| `policy` | `DealershipPolicy`: rules for every user (no Tesla) | No |
 | `filter` | `CarFilter`: pass/fail requirements | No |
-| `scoring` | `RecommendationScorer`, `ScoringWeights`: weighted scoring | No |
+| `scoring` | `RecommendationScorer`, `ScoringWeights`, `ScoreBreakdown`, `CriterionScore` | No |
+| `explanation` | `RecommendationExplainer`, `Explanation`: strengths and drawbacks | No |
 | `usecase` | `UseCaseScorer`: per-use-case suitability rules | No |
 | `service` | `RecommendationEngine`: pipeline orchestration | No |
-| `repository` | `CarRepository` interface; `InMemoryCarRepository`, `JdbcCarRepository`, `CarRowMapper` | No |
+| `repository` | `CarRepository` interface; `InMemoryCarRepository`, `JdbcCarRepository`, `CarRowMapper`, `ExcludedMakesCarRepository` (policy decorator), `CarSeedData` (reads `cars.csv`) | No |
 | `config` | `DatabaseConfig` (plain Java), `AppConfig` (Spring wiring) | `AppConfig` only |
 | `api` | REST controller, DTOs, exception handler | Yes |
 
@@ -44,7 +46,7 @@ Entry points: `Main` (console demo, no Spring) and `CarDealershipApplication` (S
 4. **Immutable domain objects.** `Car` and `UserPreferences` have `final` fields and defensive set
    copies, so they cannot change during a recommendation run.
 5. **Normalized schema.** makes → models → model_years → trims, with `car_specs` and `pricing` 1:1
-   on trims. See `src/main/resources/db/schema.sql`.
+   on trims. See [Database](#database-postgresql) below and `src/main/resources/db/schema.sql`.
 6. **Each criterion has exactly one job: requirement or preference.** Requirements are pass/fail in
    `CarFilter`; preferences only affect ranking in `RecommendationScorer`. Where both make sense
    (budget min, drivetrain, transmission, min MPG, min/max horsepower) there are separate
@@ -71,6 +73,88 @@ Entry points: `Main` (console demo, no Spring) and `CarDealershipApplication` (S
 12. **One source of seed data.** `src/main/resources/db/cars.csv` (one flat row per car). `CarSeedData` reads it for
     the in-memory repository; `load_seed.sql` copies it into a staging table and `seed_cars.sql` normalizes it into
     the six tables. `SeedConsistencyTest` checks both paths produce the same cars.
+
+## Database (PostgreSQL)
+
+### Tables and relationships
+
+```
+makes ──1:N──► models ──1:N──► model_years ──1:N──► trims ──┬──1:1──► car_specs
+                                                            └──1:1──► pricing
+
+makes        (id PK, name UQ, discontinued, discontinued_year)
+models       (id PK, make_id FK→makes, name)                    UQ(make_id, name)
+model_years  (id PK, model_id FK→models, year)                  UQ(model_id, year)
+trims        (id PK, model_year_id FK→model_years, trim_name, body_style)
+                                                                UQ(model_year_id, trim_name)
+car_specs    (trim_id PK+FK→trims, horsepower, mpg_city, mpg_highway, reliability_score, drivetrain,
+              engine_cylinders, transmission, aftermarket_support, seating_capacity, cargo_capacity_lbs)
+pricing      (trim_id PK+FK→trims, msrp, used_market_value)
+```
+
+Each arrow is a foreign key, and each is **one-to-many** except the last two: one make has many models, one model has
+many model years, one model year has many trims. `car_specs` and `pricing` are **one-to-one** with `trims` because
+their primary key *is* the foreign key (`trim_id`). They are separate tables so specs and prices can be loaded or
+updated independently (e.g. by the Stage 5 importer).
+
+| Table | One row per | Natural key (UNIQUE) | Notes |
+|---|---|---|---|
+| `makes` | manufacturer | `name` | `discontinued` + `discontinued_year` (NULL if active) |
+| `models` | model of a make | `(make_id, name)` | "Civic" exists once per make |
+| `model_years` | model in one year | `(model_id, year)` | |
+| `trims` | **catalogue entry** (one `Car`) | `(model_year_id, trim_name)` | `trims.id` is the `Car` id in JDBC mode |
+| `car_specs` | trim | `trim_id` (PK) | specs used by filtering and scoring |
+| `pricing` | trim | `trim_id` (PK) | typical MSRP and used value |
+
+Surrogate keys (`SERIAL id`) are what foreign keys point at; natural keys (the UNIQUE columns) are what stop
+duplicates and what the seed loader matches on (`ON CONFLICT`).
+
+### Constraints
+
+| Kind | Where | Effect |
+|---|---|---|
+| `NOT NULL` | almost every column | no missing values (exceptions: `makes.discontinued_year`) |
+| `PRIMARY KEY` / `FOREIGN KEY` | every table | a trim can't point at a model year that doesn't exist; a make with models can't be deleted (default `NO ACTION`) |
+| `UNIQUE` | the natural keys above | re-seeding can't duplicate rows |
+| `CHECK` (range) | `reliability_score`, `aftermarket_support` 0–100; `year` 1990 to next year | the year bound grows with the calendar, so existing rows stay valid |
+| `CHECK` (allowed values) | `body_style`, `drivetrain`, `transmission` | values match the Java enums exactly, so `CarRowMapper`'s `valueOf` can't fail on stored data |
+| `DEFAULT` | `trim_name` 'Base', `discontinued` FALSE, `cargo_capacity_lbs` 0 | |
+
+`SchemaTest` checks the UNIQUE, CHECK, and year rules by SQLSTATE against a real server.
+
+**Not enforced yet** (candidates for Stage 9): positive prices, MPG, horsepower, and seats; `discontinued` agreeing
+with `discontinued_year`; `used_market_value <= msrp`.
+
+### Indexes
+
+- Every join column is indexed: primary keys get an index automatically, and each UNIQUE constraint's index starts
+  with its foreign key column (`make_id`, `model_id`, `model_year_id`), which serves the joins too.
+- Five extra indexes (`model_years.year`, `trims.body_style`, `car_specs.drivetrain`, `pricing.msrp`,
+  `pricing.used_market_value`) prepare for filtering in SQL. With 44 rows PostgreSQL scans the whole table anyway;
+  they start to matter when Stage 3 moves `CarFilter`'s rules into `WHERE` clauses and the catalogue grows (Stage 5).
+
+### Files and loading
+
+| File (`src/main/resources/db/`) | Purpose |
+|---|---|
+| `schema.sql` | creates all tables, constraints, and indexes; rerunnable (`IF NOT EXISTS`) |
+| `reset.sql` | development only: drops all tables, for a clean rebuild after schema changes |
+| `cars.csv` | **the** seed catalogue: one flat row per car (also read by `CarSeedData`) |
+| `seed_staging.sql` | TEMP staging table with the CSV's columns |
+| `seed_cars.sql` | normalizes staging into the six tables with set-based upserts, parents first |
+| `load_seed.sql` | psql entry point: staging, `\copy` the CSV, normalize, all in one transaction |
+
+```
+cars.csv ──\copy──► car_seed (TEMP, flat) ──INSERT…SELECT DISTINCT…JOIN──► makes → models → model_years → trims → car_specs, pricing
+```
+
+Reading back is the reverse: `JdbcCarRepository` joins the six tables into one row per trim, and `CarRowMapper` turns
+it into a `Car`. Practice queries on this schema, each checked by `JoinPracticeTest`, are in
+[sql/join_practice.sql](sql/join_practice.sql).
+
+**Schema changes:** `IF NOT EXISTS` skips existing tables, so new constraints don't reach an existing database;
+rebuild with `reset.sql` + `schema.sql` + `load_seed.sql`. That is fine while the database holds only reloadable
+catalogue data. Versioned migrations (e.g. Flyway) are planned for Stage 7, when user data appears.
 
 ## Assumptions
 

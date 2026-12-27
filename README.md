@@ -24,6 +24,8 @@ After `schema.sql` changes, rebuild a local database with `src/main/resources/db
 
 Seed data lives in one place, `src/main/resources/db/cars.csv`: the in-memory repository reads it, and `load_seed.sql` loads it into PostgreSQL. `SeedConsistencyTest` checks both give the same cars.
 
+Practice queries on the schema (JOINs, GROUP BY, window functions, and more) are in [sql/join_practice.sql](sql/join_practice.sql). The database design is described in [ARCHITECTURE.md](ARCHITECTURE.md#database-postgresql).
+
 See also [ROADMAP.md](ROADMAP.md), [PROGRESS.md](PROGRESS.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [SCORING.md](SCORING.md) (how match percentages are calculated).
 
 ### CLI demo (Phase 1)
