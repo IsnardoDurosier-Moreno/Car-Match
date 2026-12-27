@@ -24,7 +24,7 @@ Seed data lives in one place, `src/main/resources/db/cars.csv`: the in-memory re
 
 Practice queries on the schema (JOINs, GROUP BY, window functions, and more) are in [sql/join_practice.sql](sql/join_practice.sql). The database design is described in [ARCHITECTURE.md](ARCHITECTURE.md#database-postgresql).
 
-See also [ROADMAP.md](ROADMAP.md), [PROGRESS.md](PROGRESS.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [SCORING.md](SCORING.md) (how match percentages are calculated).
+See also [ROADMAP.md](ROADMAP.md), [PROGRESS.md](PROGRESS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [SCORING.md](SCORING.md) (how match percentages are calculated), [DATA_SOURCES.md](DATA_SOURCES.md) (where vehicle data comes from), and [CURATION.md](CURATION.md) (how reliability and aftermarket scores are reviewed).
 
 ### CLI demo (Phase 1)
 

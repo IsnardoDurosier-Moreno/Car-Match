@@ -271,5 +271,6 @@ not counted twice. A null criterion passed to `importance()` is a programming er
 
 ## Open questions
 
-- How should electric vehicles' MPGe be compared with gasoline MPG? (Issue #12)
+- How should electric vehicles' MPGe be compared with gasoline MPG? (Issue #12; Stage 5 item 8)
+- Where vehicle data comes from, and the trim-to-EPA-row mapping: see [DATA_SOURCES.md](DATA_SOURCES.md).
 - ~~Should hard filters move into SQL `WHERE` clauses for scalability?~~ Done in Stage 3 (`findMatching`).

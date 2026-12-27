@@ -1,0 +1,139 @@
+# Vehicle data sources (Stage 5)
+
+**Status: draft.** The fueleconomy.gov section is **unverified**: the site returned HTTP 503 on every attempt on
+2026-12-27. No EPA field mapping, MPGe handling, or licensing assumption is final until it has been read on the site.
+
+Where CarMatch's catalogue data comes from: what each source offers, its terms of use, its limits, and the gaps.
+Researched on 2026-12-27. Claims about a source are quoted from the source, observed in a live call (with the date),
+or marked **unverified**.
+
+**Decision (option A, approved):** free official data where it exists, plus hand-curated data for the fields that
+have no free source. Every value records where it came from and when. Reliability and aftermarket support are
+**human-reviewed assessments** with their own evidence records: see [CURATION.md](CURATION.md). Commercial APIs were
+rejected for now: they cost money, and their contracts usually limit how values may be stored and shown.
+
+## Field by field
+
+| Our field | Source | Status |
+|---|---|---|
+| make, model, year | fueleconomy.gov (EPA/DOE); vPIC can check names | EPA **unverified** |
+| drivetrain, transmission, engine cylinders | fueleconomy.gov (`drive`, `trany`, cylinders column) | **unverified**: columns confirmed only by third parties; values and mapping not final |
+| MPG city / highway, fuel type, EV efficiency | fueleconomy.gov | **unverified**: how EVs are stored (MPGe, issue #12) not confirmed |
+| recalls, complaints | NHTSA | verified by live calls; see the findings below |
+| crash safety rating (possible future field) | NHTSA | verified by live calls |
+| reliability score (1-100) | human-reviewed assessment | see [CURATION.md](CURATION.md); NHTSA data is one input |
+| aftermarket support (1-100) | human-reviewed assessment | see [CURATION.md](CURATION.md) |
+| trim, body style, MSRP, used value, horsepower, seating, cargo, towing | curated by hand | each row records `sources` and `as_of` |
+| discontinued make | curated by hand | |
+
+## fueleconomy.gov (EPA / U.S. Department of Energy): UNVERIFIED
+
+- **Status on 2026-12-27:** the web-services documentation, the download page, and the REST API all returned
+  **HTTP 503** (through a web-fetch agent and with `curl`, several times between roughly 19:00 and 20:40 UTC).
+- **What third parties say (not yet confirmed on the site):** a vehicle table for 1984 to the current model year, as a
+  bulk CSV/XML download and REST web services; columns include `drive`, `trany`, and `atvType`; a bulk file is cited at
+  `https://www.fueleconomy.gov/feg/epadata/vehicles.csv`.
+- **Must be read on the site before use:** the full column list and meanings; how EV efficiency is stored; the
+  licence or terms of use (government data is often public domain, but that is not assumed); any rate limit; the
+  identifier for a vehicle row.
+- **Until then:** no EPA columns are added to the schema and no EPA mapping is written. ETL work that doesn't depend on
+  EPA fields (structure, NHTSA, curated data, fixtures) can go ahead.
+
+## NHTSA vPIC (Product Information Catalog)
+
+- **Offers:** makes, models per make and year, VIN decoding. `GetModelsForMakeYear/make/honda/modelyear/2024` returned
+  79 models (`Make_ID`, `Make_Name`, `Model_ID`, `Model_Name`).
+- **Terms (NHTSA FAQ):** "the services provided on the API are free for use by the public as an offering as a part of
+  our Open Data initiatives"; no registration. "Users/Applications attempting to use vPIC APIs will be controlled by
+  an automated traffic rate control mechanism", so the importer pauses between calls.
+- **Gap:** no towing or horsepower by trim; decoding works per VIN, and a catalogue entry has no VIN.
+
+## NHTSA recalls, complaints, safety ratings
+
+Official, keyless, same NHTSA open-data terms. All observations below are from live calls on 2026-12-27.
+
+### Model names differ from ours
+
+NHTSA names models per body variant, and the names change between years. For Honda, NHTSA's index of models with
+complaints (`api.nhtsa.gov/products/vehicle/models?modelYear=&make=&issueType=c`, HTTP 200) lists:
+
+| Year | Civic names in NHTSA's index |
+|---|---|
+| 2022 | `CIVIC`, `CIVIC HATCHBACK`, `CIVIC SEDAN SI` |
+| 2024 | `CIVIC SEDAN`, `CIVIC HATCHBACK`, `CIVIC SEDAN SI`, `CIVIC HATCHBACK TYPE R` (no plain `CIVIC`) |
+
+So each curated car must name its NHTSA model (`nhtsa_model`, e.g. `CIVIC SEDAN`), chosen from NHTSA's own list for
+that year. Names are never guessed from ours.
+
+### Complaints: HTTP 400 is not "zero complaints"
+
+`api.nhtsa.gov/complaints/complaintsByVehicle?make=&model=&modelYear=`
+
+| Request | HTTP | Body |
+|---|---|---|
+| honda / civic / 2022 | 200 | 893 complaints |
+| honda / civic sedan / 2024 | 200 | 135 complaints |
+| honda / civic hatchback / 2024 | 200 | 144 complaints |
+| honda / civic / 2024 (name not in NHTSA's index) | **400** | `{"count":0,"message":"Results returned successfully","results":[]}` |
+| honda / notacar / 2022 (model does not exist) | **400** | the same body |
+| honda / civic, no model year (malformed on purpose) | **400** | the same body |
+
+The 400 body is identical for an unknown name, a vehicle that doesn't exist, and a malformed request, and its message
+says "successfully". It cannot tell "no complaints" from "asked wrongly", so:
+
+- **200 with results:** success; store the count.
+- **200 with zero results:** success; store 0.
+- **400, 404, 5xx, timeout, or unparsable body:** failure, whatever the message says. Nothing is stored; the import
+  report lists it with the status and body. A failure never becomes 0.
+- The importer first checks that the name is in NHTSA's model index for that year (HTTP 200). An unlisted name is
+  reported as a mapping problem, not queried.
+
+### Complaints are shared between model names
+
+All 135 complaints for the 2024 `CIVIC SEDAN` also appear among the 144 for the 2024 `CIVIC HATCHBACK` (same
+`odiNumber`s). NHTSA links one complaint to several products, so counts per name overlap: they must never be added
+across names, and a count is not proof that a complaint concerns that exact body style. Complaint records also include
+partial VINs and incident details; CarMatch stores counts and complaint numbers only.
+
+### Recalls
+
+`api.nhtsa.gov/recalls/recallsByVehicle?make=&model=&modelYear=` (2024 Civic: HTTP 200, 3 recalls; fields include
+`NHTSACampaignNumber`, `Component`, `Summary`, `Consequence`, `Remedy`, `overTheAirUpdate`). Same success rules as
+complaints; recalls are verified technical evidence for reliability research (see [CURATION.md](CURATION.md)).
+
+### Safety ratings: zero was a name mismatch
+
+`api.nhtsa.gov/SafetyRatings/modelyear/2024/make/honda/model/civic` returned 0 results. The model list for the make
+(`/SafetyRatings/modelyear/2024/make/honda`, HTTP 200) has no `CIVIC`, only `CIVIC SEDAN`, `CIVIC HATCHBACK`, and
+others; `/model/civic sedan` returned variant `19596`, "2024 Honda CIVIC SEDAN 4 DR FWD". Zero results therefore mean
+"no match for this name", not "not rated", until the name has been checked against NHTSA's list. Ratings exist only for
+configurations NHTSA tested.
+
+## Commercial sources (not used)
+
+| Kind | Examples | Why not |
+|---|---|---|
+| Used values | Kelley Blue Book (licensed to businesses through Cox Automotive), VinAudit Market Values API (paid account), J.D. Power, CarsXE, iSeeCars | cost; contract terms on storing and displaying values |
+| Specs by trim (hp, seats, towing) | CarAPI, CarsXE, VinAudit, others | cost; free tiers and availability were inconsistent across their own pages |
+
+Revisit if the catalogue grows beyond what can be curated by hand (Stage 9).
+
+## Trims vs source records
+
+A CarMatch `Car` is one trim of one model year ("2024 Honda Civic Sport"). Sources describe vehicles differently:
+fueleconomy.gov reportedly by powertrain variant (unverified), NHTSA by its own model names per body variant. Each
+curated car therefore names its records in each source explicitly (`nhtsa_model` now; an EPA identifier once the EPA
+data is verified). A car without a mapping is reported as missing, never matched by guesswork.
+
+## Sources consulted
+
+- NHTSA vPIC API FAQ: https://vpic.nhtsa.dot.gov/api/home/index/faq
+- NHTSA vPIC API: https://vpic.nhtsa.dot.gov/api/
+- NHTSA datasets and APIs: https://www.nhtsa.gov/node/102181
+- fueleconomy.gov download page (503 on 2026-12-27): https://fueleconomy.gov/feg/download.shtml
+- fueleconomy.gov web services (503 on 2026-12-27): https://fueleconomy.gov/feg/ws
+- Third-party documentation of `vehicles.csv` columns: https://rdrr.io/github/MCMaurer/MCMsBasics/src/R/data.R,
+  https://rdrr.io/cran/GmooG/man/VehEffUS.html
+- KBB licensing: https://www.carwhere.com/guides/kbb-api
+- VinAudit Market Values API: https://data.vinaudit.com/docs/api/market/values
+- J.D. Power used-vehicle web service: https://jdpowervalues.com/node/136
