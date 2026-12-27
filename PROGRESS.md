@@ -2,8 +2,8 @@
 
 ## Current status
 
-- **Stage:** 3 (JDBC), in progress. Stages 0-2 complete.
-- **Branch:** `stage-3-jdbc` (joins-and-docs PR #10 merged)
+- **Stage:** 3 (JDBC) complete once `stage-3-sql-filters` is merged. Stages 0-2 complete. Next: Stage 4.
+- **Branch:** `stage-3-sql-filters` (built on `stage-3-jdbc`)
 
 ## Stage progress
 
@@ -14,7 +14,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 0 | Setup | 100% |
 | 1 | Recommendation engine | **100%** (10 of 10) |
 | 2 | SQL and database design | **100%** (10 of 10) |
-| 3 | JDBC | **62%** (5 of 8) |
+| 3 | JDBC | **100%** (8 of 8) |
 | 4 | Backend architecture | 0% |
 | 5 | Vehicle data import (ETL) | 0% |
 | 6 | REST API (Spring Boot) | 0% |
@@ -56,9 +56,9 @@ Work order: one PR for items 1-5 (ids and tests), then one for items 6-8 (filter
 - [x] 3. Stable public ids: `trims.public_id` ("c001") is the `Car` id in both repositories
 - [x] 4. `findById` never crashes: unknown/blank/malformed/injection ids return empty (404), not 500
 - [x] 5. Same order in both repositories, so the engine's results are identical (`RepositoryParityTest`)
-- [ ] 6. Hard filters in parameterized SQL (`CarRepository.findMatching`)
-- [ ] 7. Parity (SQL filter = `CarFilter`) and SQL-injection tests for filtering
-- [ ] 8. `Main` demo can run against PostgreSQL
+- [x] 6. Hard filters in parameterized SQL (`CarRepository.findMatching`)
+- [x] 7. Parity (SQL filter = `CarFilter`) and SQL-injection tests for filtering
+- [x] 8. `Main` demo can run against PostgreSQL
 
 ## Decisions
 
@@ -75,6 +75,7 @@ Work order: one PR for items 1-5 (ids and tests), then one for items 6-8 (filter
 | 2026-12-26 | **`Car` is a catalogue entry** at the trim level (make/model/year/trim, specs, MSRP, typical used value), not an inventory listing (one physical vehicle with VIN/mileage/asking price). `Car` gains `trim`. Real inventory, if ever needed, would be a separate `listings` table referencing `trims` (not planned). |
 | 2026-12-26 | **`cars.csv` is the single source of seed data** (option C): Java reads it for the in-memory repository; SQL loads it into a staging table and normalizes it with set-based upserts. Chosen over generating SQL from Java (option B). Trims not in the old SQL seed are "Base" placeholders until Stage 5. |
 | 2026-12-27 | **Public ids** keep the CSV's `c001` format (stored in `trims.public_id`); `trims.id` stays internal. Chosen over readable slugs (`2024-honda-civic-sport`), which are longer and change when a trim is renamed. |
+| 2026-12-27 | **Hard requirements are filtered in SQL** by `JdbcCarRepository.findMatching`; the engine still runs `CarFilter` afterwards as a cheap safety net. `CarRepository.findMatching` has a default (filter in Java) so the in-memory and test repositories need no change. The current year is passed in, so SQL and Java use the same new-vs-used rule. |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -367,3 +368,29 @@ Docker-only test (Stage 3); MPGe vs MPG and real towing data (Stage 5); migratio
   Mutation check: reversing the database sort made 4 tests fail, including parity (tied Civic/CR-V at 53.4% swapped).
 - pom: Testcontainers dependencies removed.
 - `mvn test`: **121 tests, 0 failures, 0 errors, 0 skipped** (first fully green build).
+
+### 2026-12-27 (branch `stage-3-sql-filters`: items 6-8)
+- Built on `stage-3-jdbc`, because that PR wasn't merged on GitHub yet when this work started.
+- `CarRepository.findMatching(prefs, currentYear)`: the hard requirements. Default filters `findAll()` with `CarFilter`;
+  `JdbcCarRepository` overrides it with a WHERE clause built from only the requirements the user set (budget via
+  `CASE WHEN my.year >= ? THEN msrp ELSE used END`, sets via `= ANY(?)` with a `text[]` array, integer MPG average,
+  horsepower range, seats, new/used). `buildMatchingQuery` returns the SQL text and its values separately.
+  `ExcludedMakesCarRepository` delegates, then hides excluded makes. `CarFilter.currentYear()` added; the engine calls
+  `findMatching` and keeps `CarFilter` as a final check.
+- Tests: `SqlFilterParityTest` (26 cases + 1 guard that the cases aren't trivial) compares SQL results with `CarFilter`
+  on boundaries: price exactly at the budget, a half-MPG average, the new-vs-used year (2024/2025/2026), empty sets,
+  every requirement at once. `MatchingQueryTest` (6, no database): one value per `?`, user values never in the SQL text,
+  same requirements give the same text. `ExcludedMakesCarRepositoryTest` +2.
+  Injection note: every filter value is a number, `BigDecimal`, or enum, so there is no free text to inject; the
+  test proves values only travel as parameters. String injection was already tested on `findById` (items 1-5).
+- Mutation checks: new-car price `>` instead of `>=` (3 failures), budget max exclusive (2), used rule `<=` (1).
+  Dropping the MPG truncation changed nothing, correctly: for a whole-number threshold t, 36.5 >= t exactly when 36 >= t.
+- `Main` reads `REPOSITORY_TYPE` (like the Spring app): `jdbc` runs on PostgreSQL through `DatabaseConfig` and closes the
+  pool at the end. Both modes print identical recommendations (201 lines; only HikariCP log lines differ).
+- `mvn clean test`: **156 tests, 0 failures, 0 errors, 0 skipped**.
+
+### Stage 3 complete (2026-12-27)
+Stage 3 final: 100% (8 of 8). Public `c001` ids everywhere, `findById` safe for any input, Docker-free database tests,
+hard requirements filtered in parameterized SQL with proven parity, and a demo on PostgreSQL. Tests grew from 105 to 156.
+Carried forward: failing database calls still surface as a bare 500, and budget validation (#14) in Stage 4;
+`AppConfig` duplicating `DatabaseConfig` (#15) in Stage 6.

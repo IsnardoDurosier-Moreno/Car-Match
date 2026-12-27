@@ -21,6 +21,11 @@ public class CarFilter {
         this.currentYear = currentYear;
     }
 
+    /** The year used for the new-vs-used rule; repositories that filter in SQL must use the same one. */
+    public int currentYear() {
+        return currentYear;
+    }
+
     public boolean passes(Car car, UserPreferences prefs) {
         return passesBudget(car, prefs)
                 && passesBodyStyle(car, prefs)

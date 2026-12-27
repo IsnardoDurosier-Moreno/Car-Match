@@ -195,6 +195,13 @@ try (Connection conn = dataSource.getConnection();           // borrow from the 
 - **One query, two uses:** `SELECT_CARS` (the six-table join) is shared by `findAll` (`ORDER BY t.public_id COLLATE "C"`)
   and `findById` (`WHERE t.public_id = ?`). `COLLATE "C"` sorts by character codes like Java's `String.compareTo`, so
   both repositories return cars in the same order.
+- **Filtering in SQL:** `findMatching(prefs, currentYear)` adds one `WHERE` condition per requirement the user set
+  and nothing for the rest, so only matching rows leave the database. Values travel only as parameters: numbers with
+  `setInt`/`setBigDecimal`, a set of enum names as one array (`= ANY(?)`, created with `createArrayOf("text", ...)`).
+  The SQL text depends only on *which* requirements are set, never on their values, so the database can reuse one
+  plan. The budget uses `CASE WHEN my.year >= ? THEN p.msrp ELSE p.used_market_value END`, the same rule as
+  `Car.getEffectivePrice`, with the year passed in. `SqlFilterParityTest` requires the result to equal `CarFilter`'s
+  exactly; the engine still runs `CarFilter` afterwards as a safety net.
 - **Same behavior as in-memory:** the `CarRepository` contract (ordered by id, empty for bad ids) is checked by
   `JdbcCarRepositoryTest`, and `RepositoryParityTest` runs the whole engine on both repositories and requires
   identical rankings, percentages, and tie order.
@@ -208,4 +215,4 @@ try (Connection conn = dataSource.getConnection();           // borrow from the 
 ## Open questions
 
 - How should electric vehicles' MPGe be compared with gasoline MPG? (Issue #12)
-- Should hard filters move into SQL `WHERE` clauses for scalability? (Stage 3)
+- ~~Should hard filters move into SQL `WHERE` clauses for scalability?~~ Done in Stage 3 (`findMatching`).

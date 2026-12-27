@@ -39,7 +39,9 @@ public class RecommendationEngine {
     }
 
     public List<CarRecommendation> recommend(UserPreferences prefs) {
-        List<ScoredCar> scored = repository.findAll().stream()
+        // The repository applies the hard requirements (in SQL for the database). The filter runs once more
+        // as a cheap safety net: if a repository ever returned a car that fails a requirement, it is dropped.
+        List<ScoredCar> scored = repository.findMatching(prefs, filter.currentYear()).stream()
                 .filter(car -> filter.passes(car, prefs))
                 .map(car -> new ScoredCar(car, scorer.scoreWithBreakdown(car, prefs)))
                 .sorted(Comparator.comparing(ScoredCar::matchPercentage).reversed())

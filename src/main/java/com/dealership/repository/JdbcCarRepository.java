@@ -1,13 +1,17 @@
 package com.dealership.repository;
 
 import com.dealership.model.Car;
+import com.dealership.model.VehicleCondition;
+import com.dealership.preference.UserPreferences;
 
 import javax.sql.DataSource;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -63,7 +67,13 @@ public class JdbcCarRepository implements CarRepository {
     // Ordered by public id, the same order as the in-memory repository (see CarRepository.findAll).
     // COLLATE "C" sorts by raw character codes, like Java's String.compareTo; the database's default
     // collation follows language rules that can order dashes, spaces, or mixed case differently.
-    private static final String FIND_ALL_SQL = SELECT_CARS + "ORDER BY t.public_id COLLATE \"C\"";
+    private static final String ORDER_BY_ID = "ORDER BY t.public_id COLLATE \"C\"";
+    private static final String FIND_ALL_SQL = SELECT_CARS + ORDER_BY_ID;
+
+    // The price the budget applies to, matching Car.getEffectivePrice: MSRP for a new model year, used
+    // value otherwise. "New" means year >= currentYear, the same rule as Car.isNewModelYear.
+    private static final String EFFECTIVE_PRICE =
+            "(CASE WHEN my.year >= ? THEN p.msrp ELSE p.used_market_value END)";
 
     // The id is a placeholder: "x' OR '1'='1" is just an id that matches nothing, never SQL.
     private static final String FIND_BY_ID_SQL = SELECT_CARS + "WHERE t.public_id = ?";
@@ -108,6 +118,116 @@ public class JdbcCarRepository implements CarRepository {
             }
         } catch (SQLException e) {
             throw new RepositoryException("Failed to find car by id: " + id, e);
+        }
+    }
+
+    /**
+     * The hard requirements as a SQL WHERE clause, so only matching rows leave the database.
+     * Must accept exactly the cars CarFilter accepts (SqlFilterParityTest checks this rule by rule).
+     */
+    @Override
+    public List<Car> findMatching(UserPreferences prefs, int currentYear) {
+        MatchingQuery query = buildMatchingQuery(prefs, currentYear);
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(query.sql())) {
+            for (int i = 0; i < query.params().size(); i++) {
+                bind(conn, stmt, i + 1, query.params().get(i));
+            }
+            try (ResultSet rs = stmt.executeQuery()) {
+                List<Car> cars = new ArrayList<>();
+                while (rs.next()) {
+                    cars.add(rowMapper.mapRow(rs));
+                }
+                return cars;
+            }
+        } catch (SQLException e) {
+            throw new RepositoryException("Failed to find matching cars", e);
+        }
+    }
+
+    /** SQL text with only {@code ?} placeholders, plus the values for them in order. */
+    record MatchingQuery(String sql, List<Object> params) {}
+
+    /**
+     * Builds the query. Each requirement the user set adds one condition and its values; requirements
+     * left empty add nothing. Values never go into the SQL text, only into {@code params}, so the text
+     * is the same for every user who sets the same requirements.
+     */
+    static MatchingQuery buildMatchingQuery(UserPreferences prefs, int currentYear) {
+        List<String> conditions = new ArrayList<>();
+        List<Object> params = new ArrayList<>();
+
+        // Budget: the maximum always applies; the required minimum only if set. Same rule as CarFilter.
+        conditions.add(EFFECTIVE_PRICE + " <= ?");
+        params.add(currentYear);
+        params.add(prefs.getBudgetMax());
+        if (prefs.getRequiredBudgetMin() != null) {
+            conditions.add(EFFECTIVE_PRICE + " >= ?");
+            params.add(currentYear);
+            params.add(prefs.getRequiredBudgetMin());
+        }
+
+        // An empty set means "any", so it adds no condition. A list becomes one array parameter:
+        // "= ANY(?)" is true when the column equals any element, like Set.contains.
+        if (!prefs.getVehicleTypes().isEmpty()) {
+            conditions.add("t.body_style = ANY(?)");
+            params.add(names(prefs.getVehicleTypes()));
+        }
+
+        conditions.add("cs.seating_capacity >= ?");
+        params.add(prefs.getMinPassengers());
+
+        // Both columns are INTEGER, so "/ 2" drops the fraction like Car.getMpgCombined. Because the
+        // threshold is a whole number, dropping it never changes the answer (36.5 >= t exactly when 36 >= t),
+        // but the SQL mirrors Java anyway so the two read the same.
+        if (prefs.getRequiredMinMpg() != null) {
+            conditions.add("(cs.mpg_city + cs.mpg_highway) / 2 >= ?");
+            params.add(prefs.getRequiredMinMpg());
+        }
+        if (prefs.getRequiredMinHorsepower() != null) {
+            conditions.add("cs.horsepower >= ?");
+            params.add(prefs.getRequiredMinHorsepower());
+        }
+        if (prefs.getRequiredMaxHorsepower() != null) {
+            conditions.add("cs.horsepower <= ?");
+            params.add(prefs.getRequiredMaxHorsepower());
+        }
+        if (!prefs.getRequiredDrivetrains().isEmpty()) {
+            conditions.add("cs.drivetrain = ANY(?)");
+            params.add(names(prefs.getRequiredDrivetrains()));
+        }
+        if (!prefs.getRequiredTransmissions().isEmpty()) {
+            conditions.add("cs.transmission = ANY(?)");
+            params.add(names(prefs.getRequiredTransmissions()));
+        }
+
+        if (prefs.getCondition() == VehicleCondition.NEW) {
+            conditions.add("my.year >= ?");
+            params.add(currentYear);
+        } else if (prefs.getCondition() == VehicleCondition.USED) {
+            conditions.add("my.year < ?");
+            params.add(currentYear);
+        }
+
+        String sql = SELECT_CARS + "WHERE " + String.join("\n  AND ", conditions) + "\n" + ORDER_BY_ID;
+        return new MatchingQuery(sql, List.copyOf(params));
+    }
+
+    /** Enum names, sorted so the parameter is the same for the same set. */
+    private static String[] names(Collection<? extends Enum<?>> values) {
+        return values.stream().map(Enum::name).sorted().toArray(String[]::new);
+    }
+
+    /** Sets one placeholder, picking the JDBC setter for the value's type. */
+    private static void bind(Connection conn, PreparedStatement stmt, int index, Object value) throws SQLException {
+        if (value instanceof Integer number) {
+            stmt.setInt(index, number);
+        } else if (value instanceof BigDecimal amount) {
+            stmt.setBigDecimal(index, amount);
+        } else if (value instanceof String[] items) {
+            stmt.setArray(index, conn.createArrayOf("text", items)); // a PostgreSQL text[] array
+        } else {
+            throw new IllegalArgumentException("Unsupported parameter type: " + value.getClass());
         }
     }
 }

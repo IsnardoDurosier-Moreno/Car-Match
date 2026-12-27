@@ -32,6 +32,9 @@ See also [ROADMAP.md](ROADMAP.md), [PROGRESS.md](PROGRESS.md), [ARCHITECTURE.md]
 mvn exec:java -Dexec.mainClass="com.dealership.Main"
 ```
 
+To run the same demo on PostgreSQL (see JDBC Mode below for loading the database), set `REPOSITORY_TYPE=jdbc` first.
+In PowerShell: `$env:REPOSITORY_TYPE = "jdbc"`. The recommendations are identical in both modes.
+
 ### REST API (Phase 4)
 
 ```bash
