@@ -1,67 +1,89 @@
 package com.dealership.repository;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import com.dealership.model.Car;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.IOException;
 import java.sql.Connection;
-import java.sql.SQLException;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.List;
 
-import com.dealership.config.DatabaseConfig;
-import com.dealership.model.Car;
-
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-@Testcontainers
+/**
+ * JdbcCarRepository against the throwaway {@link TestDatabase} on local PostgreSQL (no Docker needed).
+ * Skipped when no PostgreSQL is reachable.
+ */
 class JdbcCarRepositoryTest {
 
-    @Container
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine")
-            .withDatabaseName("car_dealership_test")
-            .withUsername("test")
-            .withPassword("test");
+    private JdbcCarRepository repository;
 
-    private static DatabaseConfig databaseConfig;
-    private static JdbcCarRepository repository;
-
-    @BeforeAll
-    static void setUp() throws SQLException, IOException {
-        postgres.start();
-        databaseConfig = new DatabaseConfig(new DatabaseConfig.DbSettings(
-                postgres.getJdbcUrl(),
-                postgres.getUsername(),
-                postgres.getPassword()));
-
-        try (Connection conn = databaseConfig.getDataSource().getConnection()) {
-            TestDatabase.loadSchemaAndSeed(conn); // same loader as the local-PostgreSQL tests
-        }
-
-        repository = new JdbcCarRepository(databaseConfig.getDataSource());
-    }
-
-    @AfterAll
-    static void tearDown() {
-        if (databaseConfig != null) {
-            databaseConfig.close();
-        }
+    @BeforeEach
+    void setUp() throws Exception {
+        String skipReason = TestDatabase.skipReason();
+        assumeTrue(skipReason == null, () -> skipReason);
+        repository = new JdbcCarRepository(TestDatabase.dataSource());
     }
 
     @Test
-    void findAllReturnsSeededCars() {
-        List<Car> cars = repository.findAll();
-        assertFalse(cars.isEmpty());
+    void findAllReturnsTheWholeCatalogueOrderedById() {
+        List<String> ids = repository.findAll().stream().map(Car::getId).toList();
+
+        assertEquals(44, ids.size());
+        assertEquals("c001", ids.get(0));
+        assertEquals("c044", ids.get(43));
+        assertEquals(ids.stream().sorted().toList(), ids);
     }
 
     @Test
-    void findByIdReturnsExistingCar() {
-        List<Car> cars = repository.findAll();
-        Car first = cars.get(0);
-        assertTrue(repository.findById(first.getId()).isPresent());
+    void idsMatchTheInMemoryRepository() {
+        List<String> inMemory = new InMemoryCarRepository().findAll().stream().map(Car::getId).toList();
+        List<String> database = repository.findAll().stream().map(Car::getId).toList();
+
+        assertEquals(inMemory, database); // same ids, same order
+    }
+
+    @Test
+    void findByPublicIdReturnsThatCar() {
+        Car civic = repository.findById("c001").orElseThrow();
+
+        assertEquals("Honda", civic.getMake());
+        assertEquals("Civic", civic.getModel());
+        assertEquals("Sport", civic.getTrim());
+        assertEquals(2024, civic.getYear());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "c999",               // well-formed but unknown
+            "17",                 // an old-style internal number: no longer an id
+            "C001",               // ids are case-sensitive
+            "",                   // blank
+            "   ",
+            "x' OR '1'='1",       // SQL injection attempt: must match nothing
+            "c001'; DROP TABLE trims; --"
+    })
+    void unknownOrMalformedIdsAreNotFoundAndNeverThrow(String id) throws Exception {
+        assertTrue(repository.findById(id).isEmpty(), "expected no car for id: " + id);
+        assertEquals(44, countTrims(), "tables must be untouched");
+    }
+
+    @Test
+    void nullIdIsNotFound() {
+        assertTrue(repository.findById(null).isEmpty());
+    }
+
+    private static int countTrims() throws Exception {
+        try (Connection c = TestDatabase.connect();
+             Statement stmt = c.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT count(*) FROM trims")) {
+            rs.next();
+            return rs.getInt(1);
+        }
     }
 }

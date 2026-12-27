@@ -30,15 +30,17 @@ JOIN makes mk  ON mk.name = s.make
 JOIN models m  ON m.make_id = mk.id AND m.name = s.model
 ON CONFLICT (model_id, year) DO NOTHING;
 
--- 4. Trims: one row per car (make, model, year, trim).
-INSERT INTO trims (model_year_id, trim_name, body_style)
-SELECT my.id, s.trim, s.body_style
+-- 4. Trims: one row per car (make, model, year, trim), carrying the car's stable public id.
+-- A public id reused for a different car violates trims.public_id UNIQUE and stops the load.
+INSERT INTO trims (model_year_id, public_id, trim_name, body_style)
+SELECT my.id, s.id, s.trim, s.body_style
 FROM car_seed s
 JOIN makes mk        ON mk.name = s.make
 JOIN models m        ON m.make_id = mk.id AND m.name = s.model
 JOIN model_years my  ON my.model_id = m.id AND my.year = s.year
 ON CONFLICT (model_year_id, trim_name) DO UPDATE
-    SET body_style = EXCLUDED.body_style;
+    SET public_id = EXCLUDED.public_id,
+        body_style = EXCLUDED.body_style;
 
 -- 5. Specs: 1:1 with trims (trim_id is the primary key).
 INSERT INTO car_specs (trim_id, horsepower, mpg_city, mpg_highway, reliability_score, drivetrain,

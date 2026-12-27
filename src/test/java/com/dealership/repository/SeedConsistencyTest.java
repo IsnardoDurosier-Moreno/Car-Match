@@ -16,8 +16,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * Proves there is one source of seed data: cars.csv read by Java ({@link CarSeedData}) and cars.csv
  * loaded into PostgreSQL then read back through {@link JdbcCarRepository} describe exactly the same cars.
  * <p>
- * Every field is compared except the id: in-memory ids are "c001"-style, database ids are trim numbers.
- * Making them consistent is Stage 3. Skipped when no PostgreSQL is reachable (see {@link TestDatabase}).
+ * Every field is compared, including the public id ("c001"), which both sides now share.
+ * Skipped when no PostgreSQL is reachable (see {@link TestDatabase}).
  */
 class SeedConsistencyTest {
 
@@ -40,12 +40,13 @@ class SeedConsistencyTest {
         assertEquals(inMemory, database, "same values for every entry");
     }
 
-    /** Catalogue key (make|model|year|trim) to every other field except the id. */
+    /** Public id to every other field, including the catalogue key (make|model|year|trim). */
     private static Map<String, String> describeAll(List<Car> cars) {
         Map<String, String> byKey = new TreeMap<>(); // sorted, so a failure diff is readable
         for (Car c : cars) {
-            String key = c.getMake() + "|" + c.getModel() + "|" + c.getYear() + "|" + c.getTrim();
+            String key = c.getId();
             String fields = String.join(", ",
+                    "car=" + c.getMake() + "|" + c.getModel() + "|" + c.getYear() + "|" + c.getTrim(),
                     "body=" + c.getBodyStyle(),
                     "msrp=" + plain(c.getMsrp()),
                     "used=" + plain(c.getUsedMarketValue()),

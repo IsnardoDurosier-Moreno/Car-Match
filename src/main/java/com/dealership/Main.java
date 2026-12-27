@@ -9,8 +9,11 @@ import com.dealership.model.VehicleCondition;
 import com.dealership.preference.UserPreferences;
 import com.dealership.preference.VehicleUseCase;
 import com.dealership.policy.DealershipPolicy;
+import com.dealership.config.DatabaseConfig;
+import com.dealership.repository.CarRepository;
 import com.dealership.repository.ExcludedMakesCarRepository;
 import com.dealership.repository.InMemoryCarRepository;
+import com.dealership.repository.JdbcCarRepository;
 import com.dealership.scoring.CriterionScore;
 import com.dealership.service.RecommendationEngine;
 
@@ -20,10 +23,29 @@ import java.util.Set;
 
 public class Main {
 
+    /**
+     * Runs the demo on the in-memory cars, or on PostgreSQL when REPOSITORY_TYPE=jdbc (the same variable
+     * the Spring app reads). The database is reached with DB_URL, DB_USER and DB_PASSWORD, see DatabaseConfig.
+     */
     public static void main(String[] args) {
-        RecommendationEngine engine = new RecommendationEngine(
-                new ExcludedMakesCarRepository(new InMemoryCarRepository(), DealershipPolicy.EXCLUDED_MAKES));
+        boolean useDatabase = "jdbc".equalsIgnoreCase(System.getenv("REPOSITORY_TYPE"));
+        if (!useDatabase) {
+            run(new InMemoryCarRepository(), "in-memory (db/cars.csv)");
+            return;
+        }
+        DatabaseConfig database = new DatabaseConfig();
+        try {
+            run(new JdbcCarRepository(database.getDataSource()), "PostgreSQL");
+        } finally {
+            database.close();                  // shuts down the connection pool so the program can exit
+        }
+    }
 
+    private static void run(CarRepository source, String sourceName) {
+        RecommendationEngine engine = new RecommendationEngine(
+                new ExcludedMakesCarRepository(source, DealershipPolicy.EXCLUDED_MAKES));
+
+        System.out.println("Data source: " + sourceName);
         System.out.println(DealershipPolicy.EXCLUDED_MAKES_MESSAGE);
 
         UserPreferences prefs = UserPreferences.builder()

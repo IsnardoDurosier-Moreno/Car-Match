@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS model_years (
 CREATE TABLE IF NOT EXISTS trims (
     id              SERIAL PRIMARY KEY,
     model_year_id   INTEGER NOT NULL REFERENCES model_years(id),
+    -- Public id (e.g. 'c001', from cars.csv): stable across reloads, used in URLs and as Car.getId().
+    -- id above is internal, for joins only; SERIAL values change every time the database is rebuilt.
+    public_id       VARCHAR(50) NOT NULL UNIQUE,
     trim_name       VARCHAR(100) NOT NULL DEFAULT 'Base',
     -- Values must match com.dealership.model.BodyStyle exactly.
     body_style      VARCHAR(30) NOT NULL

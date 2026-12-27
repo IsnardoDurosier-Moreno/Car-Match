@@ -2,6 +2,7 @@ package com.dealership.repository;
 
 import com.dealership.model.Car;
 
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,8 +19,8 @@ public class InMemoryCarRepository implements CarRepository {
     }
 
     public InMemoryCarRepository(List<Car> cars) {
-        // LinkedHashMap keeps the input order (cars.csv order), so findAll() and tie order are deterministic.
-        this.carsById = cars.stream().collect(Collectors.toMap(
+        // Sorted by id into a LinkedHashMap, so findAll() returns cars ordered by id (the CarRepository contract).
+        this.carsById = cars.stream().sorted(Comparator.comparing(Car::getId)).collect(Collectors.toMap(
                 Car::getId, Function.identity(),
                 (a, b) -> { throw new IllegalArgumentException("Duplicate car id: " + a.getId()); },
                 LinkedHashMap::new));
@@ -32,6 +33,6 @@ public class InMemoryCarRepository implements CarRepository {
 
     @Override
     public Optional<Car> findById(String id) {
-        return Optional.ofNullable(carsById.get(id));
+        return id == null ? Optional.empty() : Optional.ofNullable(carsById.get(id));
     }
 }

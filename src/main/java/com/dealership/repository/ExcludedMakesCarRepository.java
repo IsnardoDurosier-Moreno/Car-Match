@@ -1,6 +1,7 @@
 package com.dealership.repository;
 
 import com.dealership.model.Car;
+import com.dealership.preference.UserPreferences;
 
 import java.util.List;
 import java.util.Locale;
@@ -29,6 +30,14 @@ public class ExcludedMakesCarRepository implements CarRepository {
     @Override
     public List<Car> findAll() {
         return delegate.findAll().stream()
+                .filter(this::isAllowed)
+                .toList();
+    }
+
+    // Delegates, so a database underneath still filters in SQL; the excluded makes are then removed here.
+    @Override
+    public List<Car> findMatching(UserPreferences prefs, int currentYear) {
+        return delegate.findMatching(prefs, currentYear).stream()
                 .filter(this::isAllowed)
                 .toList();
     }

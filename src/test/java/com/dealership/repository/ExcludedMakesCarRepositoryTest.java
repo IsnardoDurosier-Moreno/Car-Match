@@ -5,6 +5,8 @@ import com.dealership.model.Car;
 import com.dealership.model.Drivetrain;
 import com.dealership.model.Transmission;
 import com.dealership.policy.DealershipPolicy;
+import com.dealership.preference.UserPreferences;
+import com.dealership.preference.VehicleUseCase;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -50,6 +52,28 @@ class ExcludedMakesCarRepositoryTest {
     @Test
     void findByIdReturnsAllowedCar() {
         assertTrue(repository.findById("honda-1").isPresent());
+    }
+
+    @Test
+    void findMatchingHidesExcludedMakes() {
+        UserPreferences prefs = UserPreferences.builder()
+                .budgetMax(BigDecimal.valueOf(50000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
+        List<String> ids = repository.findMatching(prefs, 2024).stream().map(Car::getId).toList();
+
+        assertEquals(List.of("honda-1"), ids);
+    }
+
+    @Test
+    void findMatchingStillAppliesRequirements() {
+        UserPreferences tooCheap = UserPreferences.builder()
+                .budgetMax(BigDecimal.valueOf(1000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
+                .build();
+
+        assertTrue(repository.findMatching(tooCheap, 2024).isEmpty());
     }
 
     @Test

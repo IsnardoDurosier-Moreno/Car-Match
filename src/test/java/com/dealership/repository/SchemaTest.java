@@ -34,6 +34,7 @@ class SchemaTest {
 
     private static final String UNIQUE_VIOLATION = "23505";
     private static final String CHECK_VIOLATION = "23514";
+    private static final String NOT_NULL_VIOLATION = "23502";
 
     private static final List<String> TABLES = List.of(
             "makes", "models", "model_years", "trims", "car_specs", "pricing");
@@ -72,6 +73,31 @@ class SchemaTest {
     void duplicateTrimIsRejected() {
         // cars.csv already has a 2024 Honda Civic "Sport".
         assertRejected(UNIQUE_VIOLATION, insertTrimSql("Sport", "SEDAN"));
+    }
+
+    // ---- Stage 3: stable public ids ----
+
+    @Test
+    void duplicatePublicIdIsRejected() {
+        // A new trim name, but reusing the Civic Sport's public id "c001".
+        assertRejected(UNIQUE_VIOLATION, """
+                INSERT INTO trims (model_year_id, public_id, trim_name, body_style)
+                SELECT my.id, 'c001', 'Another Trim', 'SEDAN'
+                FROM model_years my
+                JOIN models m ON my.model_id = m.id
+                WHERE m.name = 'Civic' AND my.year = 2024
+                """);
+    }
+
+    @Test
+    void publicIdIsRequired() {
+        assertRejected(NOT_NULL_VIOLATION, """
+                INSERT INTO trims (model_year_id, trim_name, body_style)
+                SELECT my.id, 'No Id', 'SEDAN'
+                FROM model_years my
+                JOIN models m ON my.model_id = m.id
+                WHERE m.name = 'Civic' AND my.year = 2024
+                """);
     }
 
     // ---- Item 4: enum CHECKs match the Java enums ----
@@ -128,8 +154,8 @@ class SchemaTest {
     /** A new trim on the seeded 2024 Honda Civic. */
     private static String insertTrimSql(String trimName, String bodyStyle) {
         return """
-                INSERT INTO trims (model_year_id, trim_name, body_style)
-                SELECT my.id, '%s', '%s'
+                INSERT INTO trims (model_year_id, public_id, trim_name, body_style)
+                SELECT my.id, 'test-%1$s', '%1$s', '%2$s'
                 FROM model_years my
                 JOIN models m ON my.model_id = m.id
                 JOIN makes mk ON m.make_id = mk.id
