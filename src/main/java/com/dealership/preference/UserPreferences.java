@@ -5,10 +5,14 @@ import com.dealership.model.Drivetrain;
 import com.dealership.model.Transmission;
 import com.dealership.model.VehicleCondition;
 
+import com.dealership.preference.InvalidPreferencesException.Violation;
+
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -28,6 +32,11 @@ import java.util.Set;
  * <p>
  * <b>importance</b>: how much each {@link Criterion} matters to the user (0-10, 0 = don't care).
  * Only criteria the user actually rated are stored; the scorer uses defaults for the rest.
+ * <p>
+ * <b>Validation</b> ({@link Builder#build()}): contradictions and meaningless values are rejected with an
+ * {@link InvalidPreferencesException} listing every problem (a minimum above its maximum, a budget of 0,
+ * a rating of 11). Requests that make sense but match no car, such as "at least 20 seats", are valid:
+ * they simply return no recommendations. See ARCHITECTURE.md, "Validation rules".
  */
 public class UserPreferences {
 
@@ -82,7 +91,10 @@ public class UserPreferences {
         this.preferredMinHorsepower = builder.preferredMinHorsepower;
         this.preferredMaxHorsepower = builder.preferredMaxHorsepower;
         this.primaryUseCase = builder.primaryUseCase;
-        this.secondaryUseCases = copyOf(builder.secondaryUseCases);
+        // The primary use case already counts in full; listing it as a secondary too would count it twice.
+        Set<VehicleUseCase> secondary = new HashSet<>(copyOf(builder.secondaryUseCases));
+        secondary.remove(builder.primaryUseCase);
+        this.secondaryUseCases = Collections.unmodifiableSet(secondary);
         this.importance = Collections.unmodifiableMap(new EnumMap<>(builder.importance));
     }
 
@@ -194,6 +206,7 @@ public class UserPreferences {
         private VehicleUseCase primaryUseCase;
         private Set<VehicleUseCase> secondaryUseCases;
         private final Map<Criterion, Integer> importance = new EnumMap<>(Criterion.class);
+        private final Map<Criterion, Integer> invalidRatings = new EnumMap<>(Criterion.class);
 
         /**
          * How important a criterion is, from 0 (don't care) to 10 (most important).
@@ -203,11 +216,15 @@ public class UserPreferences {
             if (criterion == null) {
                 throw new IllegalArgumentException("Criterion is required");
             }
+            // An out-of-range rating is user input, so it is reported by build() with every other problem.
+            // (A null criterion is a programming error and still fails right here.)
             if (rating < 0 || rating > 10) {
-                throw new IllegalArgumentException(
-                        "Importance for " + criterion + " must be 0-10, was " + rating);
+                invalidRatings.put(criterion, rating);
+                importance.remove(criterion);
+            } else {
+                importance.put(criterion, rating);
+                invalidRatings.remove(criterion);
             }
-            importance.put(criterion, rating);
             return this;
         }
 
@@ -301,14 +318,94 @@ public class UserPreferences {
             return this;
         }
 
+        /**
+         * Checks every rule and builds the preferences.
+         *
+         * @throws InvalidPreferencesException listing every broken rule, in field order
+         */
         public UserPreferences build() {
-            if (budgetMax == null) {
-                throw new IllegalStateException("Budget max is required");
-            }
-            if (primaryUseCase == null) {
-                throw new IllegalStateException("Primary use case is required");
+            List<Violation> violations = validate();
+            if (!violations.isEmpty()) {
+                throw new InvalidPreferencesException(violations);
             }
             return new UserPreferences(this);
+        }
+
+        private List<Violation> validate() {
+            List<Violation> v = new ArrayList<>();
+
+            // Budget: the maximum is required and positive; each minimum is 0 or more and at most the maximum.
+            boolean maxValid = false;
+            if (budgetMax == null) {
+                v.add(new Violation("budgetMax", "is required"));
+            } else if (budgetMax.signum() <= 0) {
+                v.add(new Violation("budgetMax", "must be greater than 0"));
+            } else {
+                maxValid = true;
+            }
+            checkBudgetMin(v, "requiredBudgetMin", requiredBudgetMin, maxValid);
+            checkBudgetMin(v, "preferredBudgetMin", preferredBudgetMin, maxValid);
+
+            checkNoEmptyValues(v, "vehicleTypes", vehicleTypes);
+            if (minPassengers < 1) {
+                v.add(new Violation("minPassengers", "must be at least 1"));
+            }
+            if (condition == null) {
+                v.add(new Violation("condition", "is required"));
+            }
+            checkNoEmptyValues(v, "requiredDrivetrains", requiredDrivetrains);
+            checkNoEmptyValues(v, "preferredDrivetrains", preferredDrivetrains);
+            checkNoEmptyValues(v, "requiredTransmissions", requiredTransmissions);
+            checkNoEmptyValues(v, "preferredTransmissions", preferredTransmissions);
+
+            checkPositive(v, "requiredMinMpg", requiredMinMpg);
+            checkPositive(v, "preferredMinMpg", preferredMinMpg);
+
+            checkRange(v, "requiredMinHorsepower", requiredMinHorsepower, "requiredMaxHorsepower", requiredMaxHorsepower);
+            checkRange(v, "preferredMinHorsepower", preferredMinHorsepower, "preferredMaxHorsepower", preferredMaxHorsepower);
+
+            if (primaryUseCase == null) {
+                v.add(new Violation("primaryUseCase", "is required"));
+            }
+            checkNoEmptyValues(v, "secondaryUseCases", secondaryUseCases);
+
+            invalidRatings.forEach((criterion, rating) ->
+                    v.add(new Violation("importance." + criterion, "must be 0-10, was " + rating)));
+            return v;
+        }
+
+        private void checkBudgetMin(List<Violation> v, String field, BigDecimal min, boolean maxValid) {
+            if (min == null) {
+                return;
+            }
+            if (min.signum() < 0) {
+                v.add(new Violation(field, "must be 0 or more"));
+            } else if (maxValid && min.compareTo(budgetMax) > 0) {
+                v.add(new Violation(field, "must be at most budgetMax (" + budgetMax.toPlainString() + ")"));
+            }
+        }
+
+        private static void checkPositive(List<Violation> v, String field, Integer value) {
+            if (value != null && value <= 0) {
+                v.add(new Violation(field, "must be greater than 0"));
+            }
+        }
+
+        /** Both ends positive, and the minimum at most the maximum when both are set. */
+        private static void checkRange(List<Violation> v, String minField, Integer min,
+                                       String maxField, Integer max) {
+            checkPositive(v, minField, min);
+            checkPositive(v, maxField, max);
+            if (min != null && max != null && min > 0 && max > 0 && min > max) {
+                v.add(new Violation(minField, "must be at most " + maxField + " (" + max + ")"));
+            }
+        }
+
+        // A JSON list like [null] would otherwise reach the filter (and the SQL) as a null element.
+        private static void checkNoEmptyValues(List<Violation> v, String field, Set<?> values) {
+            if (values != null && values.stream().anyMatch(java.util.Objects::isNull)) {
+                v.add(new Violation(field, "must not contain empty values"));
+            }
         }
     }
 }

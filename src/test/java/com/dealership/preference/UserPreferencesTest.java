@@ -1,10 +1,18 @@
 package com.dealership.preference;
 
+import com.dealership.model.Drivetrain;
+import com.dealership.preference.InvalidPreferencesException.Violation;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,6 +23,18 @@ class UserPreferencesTest {
                 .budgetMax(BigDecimal.valueOf(30000))
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING);
     }
+
+    private static BigDecimal usd(long amount) {
+        return BigDecimal.valueOf(amount);
+    }
+
+    /** The violations build() reports, as "field message" strings. */
+    private static List<String> violations(UserPreferences.Builder builder) {
+        InvalidPreferencesException e = assertThrows(InvalidPreferencesException.class, builder::build);
+        return e.violations().stream().map(Violation::toString).toList();
+    }
+
+    // --- Importance ratings ---
 
     @Test
     void storesOnlyTheRatingsTheUserGave() {
@@ -44,13 +64,159 @@ class UserPreferencesTest {
 
     @Test
     void rejectsRatingAboveTen() {
-        assertThrows(IllegalArgumentException.class,
-                () -> minimalBuilder().importance(Criterion.PERFORMANCE, 11));
+        assertEquals(List.of("importance.PERFORMANCE must be 0-10, was 11"),
+                violations(minimalBuilder().importance(Criterion.PERFORMANCE, 11)));
     }
 
     @Test
     void rejectsNegativeRating() {
-        assertThrows(IllegalArgumentException.class,
-                () -> minimalBuilder().importance(Criterion.PERFORMANCE, -1));
+        assertEquals(List.of("importance.PERFORMANCE must be 0-10, was -1"),
+                violations(minimalBuilder().importance(Criterion.PERFORMANCE, -1)));
+    }
+
+    @Test
+    void aLaterValidRatingReplacesAnInvalidOne() {
+        UserPreferences prefs = minimalBuilder()
+                .importance(Criterion.PERFORMANCE, 11)
+                .importance(Criterion.PERFORMANCE, 7)
+                .build();
+
+        assertEquals(7, prefs.getImportance().get(Criterion.PERFORMANCE));
+    }
+
+    @Test
+    void nullCriterionIsAProgrammingErrorAndFailsImmediately() {
+        assertThrows(IllegalArgumentException.class, () -> minimalBuilder().importance(null, 5));
+    }
+
+    // --- Budget (issue #14) ---
+
+    @Test
+    void budgetMaxIsRequired() {
+        assertEquals(List.of("budgetMax is required"),
+                violations(UserPreferences.builder().primaryUseCase(VehicleUseCase.DAILY_DRIVING)));
+    }
+
+    @Test
+    void budgetMaxMustBePositive() {
+        assertEquals(List.of("budgetMax must be greater than 0"), violations(minimalBuilder().budgetMax(usd(0))));
+        assertEquals(List.of("budgetMax must be greater than 0"), violations(minimalBuilder().budgetMax(usd(-5))));
+    }
+
+    @Test
+    void budgetMinimumsMustNotExceedTheMaximum() {
+        assertEquals(List.of(
+                        "requiredBudgetMin must be at most budgetMax (30000)",
+                        "preferredBudgetMin must be at most budgetMax (30000)"),
+                violations(minimalBuilder().requiredBudgetMin(usd(50000)).preferredBudgetMin(usd(30001))));
+    }
+
+    @Test
+    void budgetMinimumMayEqualTheMaximum() {
+        assertDoesNotThrow(() -> minimalBuilder().requiredBudgetMin(usd(30000)).preferredBudgetMin(usd(30000)).build());
+    }
+
+    @Test
+    void budgetMinimumsMustNotBeNegative() {
+        assertEquals(List.of("requiredBudgetMin must be 0 or more"),
+                violations(minimalBuilder().requiredBudgetMin(usd(-1))));
+    }
+
+    @Test
+    void minimumIsNotComparedWithAnInvalidMaximum() {
+        // Only the real problem is reported, not a second, confusing "must be at most budgetMax (-5)".
+        assertEquals(List.of("budgetMax must be greater than 0"),
+                violations(minimalBuilder().budgetMax(usd(-5)).preferredBudgetMin(usd(1000))));
+    }
+
+    // --- Ranges and counts ---
+
+    @Test
+    void horsepowerMinimumsMustNotExceedTheirMaximums() {
+        assertEquals(List.of(
+                        "requiredMinHorsepower must be at most requiredMaxHorsepower (200)",
+                        "preferredMinHorsepower must be at most preferredMaxHorsepower (300)"),
+                violations(minimalBuilder()
+                        .requiredMinHorsepower(400).requiredMaxHorsepower(200)
+                        .preferredMinHorsepower(301).preferredMaxHorsepower(300)));
+    }
+
+    @Test
+    void horsepowerRangeMayBeASingleValue() {
+        assertDoesNotThrow(() -> minimalBuilder().requiredMinHorsepower(300).requiredMaxHorsepower(300).build());
+    }
+
+    @Test
+    void horsepowerAndMpgMustBePositive() {
+        assertEquals(List.of(
+                        "requiredMinMpg must be greater than 0",
+                        "preferredMinMpg must be greater than 0",
+                        "requiredMinHorsepower must be greater than 0",
+                        "preferredMaxHorsepower must be greater than 0"),
+                violations(minimalBuilder()
+                        .requiredMinMpg(0).preferredMinMpg(-3)
+                        .requiredMinHorsepower(0).preferredMaxHorsepower(-100)));
+    }
+
+    @Test
+    void atLeastOnePassenger() {
+        assertEquals(List.of("minPassengers must be at least 1"), violations(minimalBuilder().minPassengers(0)));
+    }
+
+    @Test
+    void impossibleButSensibleRequestsAreValid() {
+        // No car seats 20, but the question makes sense: the answer is simply "no cars", not an error.
+        assertDoesNotThrow(() -> minimalBuilder().minPassengers(20).requiredMinHorsepower(2000).build());
+    }
+
+    @Test
+    void primaryUseCaseAndConditionAreRequired() {
+        assertEquals(List.of("condition is required", "primaryUseCase is required"),
+                violations(UserPreferences.builder().budgetMax(usd(30000)).condition(null)));
+    }
+
+    @Test
+    void setsMustNotContainEmptyValues() {
+        Set<Drivetrain> withNull = new HashSet<>(Arrays.asList(Drivetrain.AWD, null)); // e.g. JSON [ "AWD", null ]
+        assertEquals(List.of("requiredDrivetrains must not contain empty values"),
+                violations(minimalBuilder().requiredDrivetrains(withNull)));
+    }
+
+    // --- Reporting ---
+
+    @Test
+    void reportsEveryProblemAtOnceInFieldOrder() {
+        assertEquals(List.of(
+                        "budgetMax must be greater than 0",
+                        "minPassengers must be at least 1",
+                        "requiredMinHorsepower must be at most requiredMaxHorsepower (100)",
+                        "primaryUseCase is required",
+                        "importance.BUDGET must be 0-10, was 42"),
+                violations(UserPreferences.builder()
+                        .budgetMax(usd(0))
+                        .minPassengers(0)
+                        .requiredMinHorsepower(200).requiredMaxHorsepower(100)
+                        .importance(Criterion.BUDGET, 42)));
+    }
+
+    @Test
+    void isAnIllegalArgumentExceptionWithAReadableMessage() {
+        InvalidPreferencesException e = assertThrows(InvalidPreferencesException.class,
+                () -> minimalBuilder().minPassengers(0).requiredMinMpg(-1).build());
+
+        assertInstanceOf(IllegalArgumentException.class, e);
+        assertEquals("Invalid preferences: minPassengers must be at least 1; requiredMinMpg must be greater than 0",
+                e.getMessage());
+    }
+
+    // --- Cleanup ---
+
+    @Test
+    void primaryUseCaseIsRemovedFromSecondaryUseCases() {
+        UserPreferences prefs = minimalBuilder()
+                .secondaryUseCases(Set.of(VehicleUseCase.DAILY_DRIVING, VehicleUseCase.HAULING))
+                .build();
+
+        assertEquals(Set.of(VehicleUseCase.HAULING), prefs.getSecondaryUseCases());
     }
 }

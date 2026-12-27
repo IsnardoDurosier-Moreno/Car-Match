@@ -244,7 +244,8 @@ ratings budget 5, fuel 5, reliability 10, everything else 0.
 3. **Use-case ceilings.** Match values below 100 cap most use-case scores (DAILY_DRIVING at 85), which compresses that
    criterion.
 4. **STORAGE averages in a constant 60** and uses the used market value directly rather than the effective price.
-5. **A primary use case repeated in the secondary set** is counted again at half weight.
+5. ~~**A primary use case repeated in the secondary set** is counted again at half weight.~~ Fixed in Stage 4:
+   `UserPreferences` removes the primary use case from the secondary set.
 6. **Thresholds for explanations (80 / 60) and limits (3 / 2)** are not tuned against real users.
 7. **Not exposed by the API yet.** Importance ratings, breakdowns, and explanations are available in Java and `Main`
    only; the REST API is updated in Stage 6.
@@ -259,6 +260,6 @@ ratings budget 5, fuel 5, reliability 10, everything else 0.
 | Requirements | `filter/CarFilter` | `CarFilterTest` |
 | Ratings, applicability, weights | `scoring/ScoringWeights`, `RecommendationScorer.applicableCriteria` | `ScoringWeightsTest`, `RecommendationScorerTest` |
 | Criterion sub-scores | `scoring/RecommendationScorer` | `RecommendationScorerTest` |
-| Use-case scores | `usecase/UseCaseScorer` | via `RecommendationScorerTest` |
+| Use-case scores | `usecase/UseCaseScorer` | `UseCaseScorerTest` (exact values for all 8) |
 | Breakdown, rounding | `scoring/ScoreBreakdown`, `CriterionScore` | `ScoreBreakdownTest` |
 | Explanations | `explanation/RecommendationExplainer` | `RecommendationExplainerTest` |
