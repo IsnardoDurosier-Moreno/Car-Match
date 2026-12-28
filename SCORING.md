@@ -14,6 +14,10 @@ If this document and the code disagree, treat it as a bug in one of them.
    their relative size matters. A criterion that can't tell cars apart for you is left out.
 4. The match percentage is the weighted average of the criterion scores. Cars are listed from highest to lowest.
 5. Each match comes with its biggest strengths and drawbacks, chosen from the same numbers.
+6. Reliability and aftermarket support come from human-reviewed assessments, which may not exist yet for a car. A
+   missing assessment is missing information, not a low score: it keeps its weight, adds no points to the
+   **demonstrated match**, and can never lift a car above one with a known score. The result then also shows the
+   **potential match** (the best case, not a prediction) and how much of your priorities is assessed.
 
 ---
 
@@ -93,8 +97,13 @@ weight(c) = 0                          for non-applicable criteria
 Weights of the applicable criteria sum to 1, so the final score stays on 0–100 and only relative ratings matter
 (rating everything 10 equals rating everything 5). A rating of 0 on an applicable criterion gives it weight 0.
 
-**Fallback:** if every applicable rating is 0 there is nothing to divide by, so the default ratings are used
-for the applicable criteria instead.
+Unrated criteria use the default ratings; an **explicit rating, including 0, is never replaced by a default**.
+If every applicable criterion is explicitly rated 0, nothing matters to the user and no match can be calculated:
+`UserPreferences.build()` rejects the preferences with a validation error (and `ScoringWeights` refuses them too).
+Until Stage 5 this case quietly fell back to the default ratings, which overrode the user's zeros.
+
+Weights depend only on the user. **Every car is scored with the same weights**, including a car missing a
+human-reviewed score (section 6.1).
 
 ## 4. The seven criteria (sub-scores, each 0–100)
 
@@ -143,12 +152,12 @@ Each use case's own score is the plain average of its components (section 5).
 
 ### 4.6 RELIABILITY
 The car's `reliabilityScore` (1–100), unchanged. Reliability counts **only** here, not inside any use-case score.
-If the car has no approved score (NULL), RELIABILITY is left out of **that car's** match and the other weights are
-rescaled, the same way as a non-applicable criterion (section 3.2), and the explanation says so.
+If the car has no approved score (NULL), RELIABILITY is **not assessed**: it keeps its weight, has no sub-score,
+adds no demonstrated points, and could add up to 100 × weight (section 6.1).
 
 ### 4.7 AFTERMARKET: `scoreAftermarket`
-The car's `aftermarketSupport` (1–100); left out of that car's match when not assessed, like RELIABILITY. If the primary use case is PROJECT, RACE, or SHOW_CAR it is multiplied by
-1.15 (capped at 100).
+The car's `aftermarketSupport` (1–100). If the primary use case is PROJECT, RACE, or SHOW_CAR it is multiplied by
+1.15 (capped at 100). When not assessed it is handled like RELIABILITY (best case 100).
 
 ## 5. Use-case scores
 
@@ -166,7 +175,10 @@ A "match/else" component scores the first number if the car is in the listed set
 | STORAGE | 100 − used market value scaled $3,000→$30,000; constant 60 |
 | HAULING | cargo capacity scaled 2,000→8,000 lbs; seats scaled 5→15; body VAN/MINIVAN/TRUCK/SUV 85, else 40 |
 
-If a car's aftermarket support is not assessed, PROJECT and SHOW_CAR average only their other components.
+If a car's aftermarket support is not assessed, PROJECT and SHOW_CAR have two values: the **demonstrated** score
+counts only the known components, each still worth a third (the missing one adds nothing), and the **potential**
+score counts the missing one at 100. Example: a RWD coupe for PROJECT scores (85 + 75) / 3 = 53.3 demonstrated and
+(100 + 85 + 75) / 3 = 86.7 potential. USE_CASE is then **partly assessed** in the breakdown.
 
 Because "match" values are below 100, most use cases have a ceiling. For example, DAILY_DRIVING tops out at
 (100 + 70) / 2 = 85.
@@ -181,6 +193,36 @@ full precision. Only the total is rounded: to 1 decimal place, half-up (`BigDeci
 
 Cars are sorted by the rounded match percentage, highest first, and ranked 1, 2, 3… The sort is stable, so cars with
 equal percentages keep the order the repository returned them in.
+
+### 6.1 Missing assessments: demonstrated match, potential match, coverage
+
+Each criterion in the breakdown is **assessed**, **partly assessed** (a use case with an unassessed part), or **not
+assessed**, and has a demonstrated and a potential sub-score (equal when assessed; 0 points demonstrated and 100
+potential when not assessed, which is a range, not a score of 0; `CriterionScore.subScore()` refuses to return a
+number for it).
+
+```
+demonstrated match = Σ demonstrated(c) × weight(c)     ← the match %, used for ranking
+potential match    = Σ potential(c) × weight(c)        ← best case if every missing assessment were 100
+coverage           = 100 − (potential − demonstrated)  ← share of the user's weighted priorities that is assessed
+```
+
+Worked example (checked by `UnassessedScoresTest`): reliability rated 10, budget and fuel economy 5, the rest 0, so
+the weights are 0.50 / 0.25 / 0.25.
+
+| | Reliability | Budget | Fuel economy | Demonstrated | Potential | Coverage |
+|---|---|---|---|---|---|---|
+| Vehicle A | 95 | 80 | 80 | **87.5%** | 87.5% | 100% |
+| Vehicle B | not assessed | 90 | 90 | **45.0%** | 95.0% | 50% |
+
+A ranks first. (Re-weighting B around the gap, as before Stage 5, gave B 90% and ranked it first: it assumed the
+missing reliability equalled B's other scores.) Properties:
+
+- A missing assessment can never raise a car's rank: any known score adds points that the missing one does not.
+- When every car is missing the same criterion (the real catalogue starts that way), every car loses the same
+  weight, so the **order is the same** as ranking on the known criteria; only the displayed numbers are lower.
+- A criterion the user rated 0 changes nothing whether or not it is assessed, so it does not lower coverage.
+- The potential match is shown only when coverage is below 100%.
 
 ## 7. Worked examples
 
@@ -220,6 +262,11 @@ ratings budget 5, fuel 5, reliability 10, everything else 0.
 `RecommendationExplainer` reads the `ScoreBreakdown`; it never changes a score.
 
 - Only criteria with weight > 0 are mentioned.
+- Only **assessed** criteria can be strengths or drawbacks. A criterion that is not (fully) assessed has no
+  sub-score; it gets a note instead, e.g. "Reliability not yet assessed. This is missing information, not a low
+  score: it adds no points to the demonstrated match (you rated it 10/10)".
+- When coverage is below 100%, the first note states the demonstrated match, the potential match ("a possibility,
+  not a prediction"), and the coverage.
 - **Strength:** sub-score ≥ 80. Up to 3, ordered by contribution (points earned), highest first.
 - **Drawback:** sub-score < 60. Up to 2, ordered by points lost = (100 − sub-score) × weight, highest first.
   A weak score on something the user barely cares about ranks low.

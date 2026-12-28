@@ -13,13 +13,21 @@ import java.util.Optional;
 /**
  * Per-criterion detail behind a match percentage.
  * <p>
- * Holds one {@link CriterionScore} for each applicable criterion (see
- * {@code RecommendationScorer.applicableCriteria}), in {@link Criterion} declaration order.
- * Criteria that can't tell cars apart for this user are absent; an applicable criterion the
- * user rated 0 is present with weight 0.
+ * Holds one {@link CriterionScore} for each applicable criterion (see {@code UserPreferences.applicableCriteria}),
+ * in {@link Criterion} declaration order. Criteria that can't tell cars apart for this user are absent; an
+ * applicable criterion the user rated 0 is present with weight 0. A criterion the car has not been assessed on is
+ * present too, with its full weight and no demonstrated points.
  * <p>
- * Only {@link #total()} is rounded. Sub-scores, weights, and contributions keep full precision
- * so the contributions add up to the total.
+ * Three figures (SCORING.md):
+ * <ul>
+ *   <li>{@link #total()}: the <b>demonstrated match</b>, the points the evidence shows. Ranking uses it.</li>
+ *   <li>{@link #potential()}: the <b>potential match</b>, the best case if every missing assessment turned out as
+ *       favourable as possible. A possibility, not a prediction.</li>
+ *   <li>{@link #coverage()}: the share of the user's weighted priorities that is assessed:
+ *       100 - (potential - demonstrated).</li>
+ * </ul>
+ * Only those three are rounded. Sub-scores, weights, and contributions keep full precision so the contributions add
+ * up to the demonstrated total.
  */
 public final class ScoreBreakdown {
 
@@ -39,7 +47,7 @@ public final class ScoreBreakdown {
         return Optional.ofNullable(scores.get(criterion));
     }
 
-    /** Sum of contributions, unrounded. */
+    /** Sum of demonstrated contributions, unrounded. */
     public double unroundedTotal() {
         double total = 0;
         for (CriterionScore score : scores.values()) {
@@ -48,10 +56,36 @@ public final class ScoreBreakdown {
         return total;
     }
 
-    /** The match percentage: sum of contributions, rounded to 1 decimal. */
+    /** Sum of potential contributions, unrounded. */
+    public double unroundedPotential() {
+        double total = 0;
+        for (CriterionScore score : scores.values()) {
+            total += score.potentialContribution();
+        }
+        return total;
+    }
+
+    /** The demonstrated match percentage, rounded to 1 decimal. Equals the match when everything is assessed. */
     public double total() {
-        return BigDecimal.valueOf(unroundedTotal())
-                .setScale(1, RoundingMode.HALF_UP)
-                .doubleValue();
+        return round(unroundedTotal());
+    }
+
+    /** The potential (best-case) match percentage, rounded to 1 decimal. Equals {@link #total()} when complete. */
+    public double potential() {
+        return round(unroundedPotential());
+    }
+
+    /** Percentage of the user's weighted priorities that is assessed, rounded to 1 decimal. */
+    public double coverage() {
+        return round(100 - (unroundedPotential() - unroundedTotal()));
+    }
+
+    /** True when nothing the user gave weight to is missing an assessment (coverage is 100%). */
+    public boolean isComplete() {
+        return scores.values().stream().noneMatch(score -> score.weight() > 0 && !score.isAssessed());
+    }
+
+    private static double round(double value) {
+        return BigDecimal.valueOf(value).setScale(1, RoundingMode.HALF_UP).doubleValue();
     }
 }

@@ -3,10 +3,12 @@ package com.dealership.explanation;
 import com.dealership.model.Car;
 import com.dealership.model.Drivetrain;
 import com.dealership.model.Transmission;
+import com.dealership.preference.Criterion;
 import com.dealership.preference.UserPreferences;
 import com.dealership.preference.VehicleUseCase;
 import com.dealership.scoring.CriterionScore;
 import com.dealership.scoring.ScoreBreakdown;
+import com.dealership.scoring.ScoringWeights;
 
 import java.math.BigDecimal;
 import java.time.Year;
@@ -27,6 +29,10 @@ import java.util.Locale;
  *       most points lost first. Points lost = (100 - sub-score) x weight, so a weak score on
  *       something the user barely cares about ranks low.</li>
  *   <li>Scores in between are "fine" and not mentioned.</li>
+ *   <li>A criterion that is not (fully) assessed is never a strength or a drawback: it has no sub-score. It gets a
+ *       note instead, saying that the information is missing, not poor.</li>
+ *   <li>When coverage is below 100%, the first note gives the demonstrated match, the potential (best-case) match,
+ *       and the coverage.</li>
  * </ul>
  * Each car is explained on its own against the user's preferences, not compared to other cars.
  */
@@ -51,7 +57,7 @@ public class RecommendationExplainer {
 
     public Explanation explain(Car car, UserPreferences prefs, ScoreBreakdown breakdown) {
         List<CriterionScore> counted = breakdown.criteria().stream()
-                .filter(score -> score.weight() > 0)
+                .filter(score -> score.weight() > 0 && score.isAssessed())
                 .toList();
 
         List<String> strengths = counted.stream()
@@ -68,19 +74,50 @@ public class RecommendationExplainer {
                 .map(score -> describe(score, car, prefs, false))
                 .toList();
 
-        return new Explanation(strengths, drawbacks, notes(car));
+        return new Explanation(strengths, drawbacks, notes(prefs, breakdown));
     }
 
-    /** Human-reviewed scores that don't exist yet; the match was calculated without them. */
-    static List<String> notes(Car car) {
-        List<String> notes = new java.util.ArrayList<>();
-        if (car.getReliabilityScore() == null) {
-            notes.add("Reliability not yet assessed; this match does not include it");
+    /**
+     * What the match could not measure. Only criteria the user gave weight to are mentioned: one rated 0 changes
+     * nothing. The wording keeps missing information apart from a poor score.
+     */
+    static List<String> notes(UserPreferences prefs, ScoreBreakdown breakdown) {
+        List<String> notes = new ArrayList<>();
+        if (breakdown.isComplete()) {
+            return notes;
         }
-        if (car.getAftermarketSupport() == null) {
-            notes.add("Aftermarket support not yet assessed; this match does not include it");
+        notes.add(String.format(Locale.US,
+                "%.1f%% demonstrated match. Best case %.1f%% if every missing assessment turned out as favourably as "
+                        + "possible; that is a possibility, not a prediction. %.1f%% of your weighted priorities "
+                        + "are assessed",
+                breakdown.total(), breakdown.potential(), breakdown.coverage()));
+        for (CriterionScore score : breakdown.criteria()) {
+            if (score.weight() == 0 || score.isAssessed()) {
+                continue;
+            }
+            if (score.assessment() == CriterionScore.Assessment.PARTLY_ASSESSED) {
+                notes.add("Fit for " + name(prefs.getPrimaryUseCase()) + " is only partly assessed: aftermarket "
+                        + "support is not assessed yet, so only the known parts add points");
+            } else {
+                notes.add(reviewedName(score) + " not yet assessed. This is missing information, not a low score: "
+                        + "it adds no points to the demonstrated match (" + importance(prefs, score) + ")");
+            }
         }
         return notes;
+    }
+
+    private static String reviewedName(CriterionScore score) {
+        return score.criterion() == Criterion.RELIABILITY
+                ? "Reliability" : "Aftermarket support";
+    }
+
+    private static String importance(UserPreferences prefs, CriterionScore score) {
+        Integer rating = prefs.getImportance().get(score.criterion());
+        if (rating != null) {
+            return "you rated it " + rating + "/10";
+        }
+        return "default importance "
+                + ScoringWeights.DEFAULT_IMPORTANCE.get(score.criterion()) + "/10";
     }
 
     /** Points the car missed on this criterion: (100 - sub-score) x weight. */

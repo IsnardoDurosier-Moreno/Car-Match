@@ -83,8 +83,13 @@ Entry points: `Main` (console demo, no Spring), `CarDealershipApplication` (Spri
     assessment's final score into `car_specs` for the trims it covers, in one transaction, and marks the older
     approved assessment it replaces as superseded. The app, the scorer, and the SQL filter keep reading one column.
 15. **A missing score is NULL, and NULL means "not assessed".** `Car` holds `Integer` scores; `CarRowMapper` reads
-    them with `getObject(..., Integer.class)` (`getInt` would turn NULL into 0). The scorer leaves an unassessed
-    criterion out of that car's match and rescales the rest; the explanation says it is not assessed yet.
+    them with `getObject(..., Integer.class)` (`getInt` would turn NULL into 0). The scorer keeps the user's weights
+    for every car: an unassessed criterion adds no demonstrated points and is reported with its best case
+    (`CriterionScore.Assessment`, `ScoreBreakdown.potential()` and `coverage()`), so a missing score can never
+    raise a car's rank. See SCORING.md section 6.1.
+16. **Applicability belongs to the preferences.** `UserPreferences.applicableCriteria()` decides which criteria
+    count, from the preferences alone. The scorer uses it for weighting, and `build()` uses it to reject a user who
+    explicitly rated every criterion that counts as 0 (an explicit 0 is never replaced by a default).
 
 ## Database (PostgreSQL)
 

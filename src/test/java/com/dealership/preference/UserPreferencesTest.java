@@ -219,4 +219,55 @@ class UserPreferencesTest {
 
         assertEquals(Set.of(VehicleUseCase.HAULING), prefs.getSecondaryUseCases());
     }
+
+    /** Every criterion rated 0 explicitly. */
+    private static UserPreferences.Builder allZero(UserPreferences.Builder builder) {
+        for (Criterion criterion : Criterion.values()) {
+            builder.importance(criterion, 0);
+        }
+        return builder;
+    }
+
+    @Test
+    void rejectsEveryApplicableCriterionExplicitlyRatedZero() {
+        List<String> problems = violations(allZero(minimalBuilder()));
+
+        assertEquals(1, problems.size());
+        assertTrue(problems.get(0).startsWith("importance at least one criterion that counts must be rated above 0"),
+                problems.get(0));
+    }
+
+    @Test
+    void oneCriterionAboveZeroIsEnough() {
+        UserPreferences prefs = allZero(minimalBuilder()).importance(Criterion.RELIABILITY, 10).build();
+
+        assertEquals(0, prefs.getImportance().get(Criterion.BUDGET), "the explicit 0 is kept");
+    }
+
+    @Test
+    void anUnratedApplicableCriterionUsesItsDefaultSoItCounts() {
+        // Everything rated 0 except BUDGET, which is left unrated: it keeps its default (8), so something counts.
+        UserPreferences.Builder partly = minimalBuilder();
+        for (Criterion criterion : Criterion.values()) {
+            if (criterion != Criterion.BUDGET) {
+                partly.importance(criterion, 0);
+            }
+        }
+        assertTrue(partly.build().getImportance().get(Criterion.BUDGET) == null, "BUDGET stays unrated");
+    }
+
+    @Test
+    void ratingsOnCriteriaThatDoNotCountAreIgnoredForThisRule() {
+        // Drivetrain only counts with a drivetrain or transmission preference; rating it does not make it count.
+        UserPreferences.Builder builder = allZero(minimalBuilder()).importance(Criterion.DRIVETRAIN_TRANSMISSION, 10);
+        assertEquals(1, violations(builder).size());
+    }
+
+    @Test
+    void applicabilityDependsOnlyOnThePreferences() {
+        UserPreferences prefs = minimalBuilder().preferredMinHorsepower(200).build();
+
+        assertTrue(prefs.applicableCriteria().contains(Criterion.PERFORMANCE));
+        assertTrue(!prefs.applicableCriteria().contains(Criterion.DRIVETRAIN_TRANSMISSION));
+    }
 }

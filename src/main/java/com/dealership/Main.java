@@ -15,6 +15,7 @@ import com.dealership.repository.ExcludedMakesCarRepository;
 import com.dealership.repository.InMemoryCarRepository;
 import com.dealership.repository.JdbcCarRepository;
 import com.dealership.scoring.CriterionScore;
+import com.dealership.scoring.ScoreBreakdown;
 import com.dealership.service.RecommendationEngine;
 
 import java.math.BigDecimal;
@@ -66,13 +67,13 @@ public class Main {
 
         for (CarRecommendation rec : recommendations) {
             Car car = rec.getCar();
-            System.out.printf("#%d  %s %s %s %s  (%.1f%% match)%n",
+            System.out.printf("#%d  %s %s %s %s  (%s)%n",
                     rec.getRank(),
                     car.getYear(),
                     car.getMake(),
                     car.getModel(),
-                    car.getTrim(), 
-                    rec.getMatchPercentage());
+                    car.getTrim(),
+                    matchText(rec));
 
             System.out.printf("    Body: %s | MSRP: $%,.0f | Used: $%,.0f%n",
                     car.getBodyStyle(), 
@@ -92,11 +93,16 @@ public class Main {
 
             System.out.println("    Score breakdown (sub-score x weight = points):");
             for (CriterionScore score : rec.getBreakdown().criteria()) {
-                System.out.printf("      %-24s %5.1f x %.3f = %5.1f%n",
-                        score.criterion(),
-                        score.subScore(),
-                        score.weight(),
-                        score.contribution());
+                if (score.isAssessed()) {
+                    System.out.printf("      %-24s %5.1f x %.3f = %5.1f%n",
+                            score.criterion(), score.subScore(), score.weight(), score.contribution());
+                } else {
+                    // Not a sub-score of 0: nothing is demonstrated yet, and the best case is shown separately.
+                    System.out.printf("      %-24s %s x %.3f = %5.1f demonstrated (best case %.1f)%n",
+                            score.criterion(), score.assessment() == CriterionScore.Assessment.NOT_ASSESSED
+                                    ? "not assessed" : "partly assessed",
+                            score.weight(), score.contribution(), score.potentialContribution());
+                }
             }
 
             for (String strength : rec.getExplanation().strengths()) {
@@ -113,6 +119,16 @@ public class Main {
     }
 
     /** "88/100", or "not assessed" for a human-reviewed score that doesn't exist yet. */
+    /** "77.1% match" when everything is assessed; otherwise the demonstrated and best-case match and coverage. */
+    private static String matchText(CarRecommendation rec) {
+        ScoreBreakdown breakdown = rec.getBreakdown();
+        if (breakdown.isComplete()) {
+            return String.format("%.1f%% match", breakdown.total());
+        }
+        return String.format("%.1f%% demonstrated match, best case %.1f%%, %.1f%% of priorities assessed",
+                breakdown.total(), breakdown.potential(), breakdown.coverage());
+    }
+
     private static String scoreText(Integer score) {
         return score == null ? "not assessed" : score + "/100";
     }
