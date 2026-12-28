@@ -14,8 +14,11 @@ import java.util.List;
 
 /**
  * Publishes an owner-approved assessment (CURATION.md): copies its final score into {@code car_specs} for every
- * configuration it covers ({@code assessment_configurations}), and marks any earlier approved assessment it replaces as SUPERSEDED. All in one transaction, with the
- * assessment row locked, so a half-published assessment can't exist.
+ * configuration it covers ({@code assessment_configurations}), and marks any earlier approved assessment it replaces as
+ * SUPERSEDED. All in one transaction, with the assessment row locked, so a half-published assessment can't exist.
+ * <p>
+ * Publishing is the owner's act: the owner's name is recorded (as {@code assessment_act_as('OWNER', name, note)},
+ * V3) on every status change it makes, and the database refuses a supersession without it.
  * <p>
  * Refused (nothing changes) when the database is not a REAL or TEST catalogue (the demo's scores are made up and
  * have no assessments), when the assessment is not APPROVED, covers no configurations, or would replace an earlier
@@ -34,11 +37,14 @@ public class AssessmentPublisher {
         this.dataSource = dataSource;
     }
 
-    public Published publish(int assessmentId) {
+    /**
+     * @param ownerName who is publishing, recorded with role OWNER in {@code assessment_events}
+     */
+    public Published publish(int assessmentId, String ownerName) {
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
             try {
-                Published result = publish(conn, assessmentId);
+                Published result = publish(conn, assessmentId, ownerName);
                 conn.commit();
                 return result;
             } catch (SQLException | RuntimeException e) {
@@ -50,7 +56,7 @@ public class AssessmentPublisher {
         }
     }
 
-    private Published publish(Connection conn, int id) throws SQLException {
+    private Published publish(Connection conn, int id, String ownerName) throws SQLException {
         CatalogueInfo.require(conn, "publishing an assessment", Kind.REAL, Kind.TEST);
         String dimension;
         String status;
@@ -114,6 +120,12 @@ public class AssessmentPublisher {
             updated = stmt.executeUpdate();
         }
         for (int other : overlapping) {
+            // The actor lasts until this transaction ends; the database logs the change with it (V3).
+            try (PreparedStatement stmt = conn.prepareStatement("SELECT assessment_act_as('OWNER', ?, ?)")) {
+                stmt.setString(1, ownerName);
+                stmt.setString(2, "superseded by assessment " + id);
+                stmt.execute();
+            }
             try (PreparedStatement stmt = conn.prepareStatement(
                     "UPDATE assessments SET status = 'SUPERSEDED' WHERE id = ?")) {
                 stmt.setInt(1, other);

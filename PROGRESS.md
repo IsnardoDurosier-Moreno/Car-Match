@@ -97,6 +97,8 @@ Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; 
   and TEST databases with `catalogue_info` guards
 - [ ] 15. PR 3, assessment records and publishing (V3, V4): scope, research areas, findings, evidence links,
   confidence factors, events, immutability and validation in PostgreSQL, A+ publishing, consistency check
+  (split in two: PR 3a = V3 records, lifecycle, events, immutability; PR 3b = V4 validation, publishing, consistency
+  check, CURATION.md rewrite)
 
 ## Decisions
 
@@ -127,7 +129,7 @@ Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; 
 | 2026-12-28 | **Missing assessments (D1, D5):** every car is scored with the user's weights; an unassessed criterion adds no demonstrated points (missing information, never a score of 0), so it can never raise a rank. Shown as demonstrated match, potential match (best case, not a prediction), and coverage; the potential match only below 100% coverage. Ranking uses the demonstrated match. Explicit all-zero ratings are rejected; unrated criteria keep their defaults; an explicit 0 is never replaced. |
 | 2026-12-28 | **Catalogue model (D2):** trims, powertrain configurations, and shared engines are separate. Engine identity is `(builder, engine_code)`; an unknown engine is NULL, never a guess or a shared placeholder. Transmission stays a type plus an optional `transmission_code` (no entity yet). |
 | 2026-12-28 | **Assessment scope (D3) and evidence (D4):** every assessment has a year range and a scope status per facet (SPECIFIED, ANY with written justification, UNKNOWN); UNKNOWN is never approved and never behaves like ANY. Reliability needs a SPECIFIED engine and transmission (a transmission type alone is not enough when variants differ materially); drivetrain may be ANY with justification; aftermarket may use ANY with justification. Evidence links tie a finding, a source, and a configuration (DIRECT or RELATED); SUPPORTED needs verified technical or repeated independent DIRECT evidence per configuration, LIMITED also accepts isolated reports; speculation and duplicates never count; related evidence never authorizes publication. Absence of negative findings is never positive evidence. |
-| 2026-12-28 | **Research areas:** reliability = recurring problems; severity and repair cost; affected scope and fixes; long-term ownership (high-mileage experience, repair frequency, durability over time, recurring maintenance, age-related weaknesses). Aftermarket = the 7 categories, one overall score (option A). Each area has a status (SUPPORTED, LIMITED, NOT_ASSESSED, INCONCLUSIVE) and a conclusion (POSITIVE, NEGATIVE, MIXED, INCONCLUSIVE); no findings are invented to complete an area. No weights for areas or categories. |
+| 2026-12-28 | **Research areas:** reliability = recurring problems; severity and repair cost; affected scope and fixes; long-term ownership (high-mileage experience, repair frequency, durability over time, recurring maintenance, age-related weaknesses). Aftermarket = the 8 categories of CURATION.md (performance, cosmetic and functional parts, independent manufacturers, replacement parts, community, documentation, tuning support; "7" corrected by the owner on 2026-12-28), one overall score (option A). Each area has a status (SUPPORTED, LIMITED, NOT_ASSESSED, INCONCLUSIVE) and a conclusion (POSITIVE, NEGATIVE, MIXED, INCONCLUSIVE); no findings are invented to complete an area. No weights for areas or categories. |
 | 2026-12-28 | **Confidence:** six written factors (independence, quality, recency, applicability, conflicts, gaps), each supports / limits / unknown with a note, plus reasoning; guide rules stay preliminary; no numeric thresholds. |
 | 2026-12-28 | **Lifecycle and history (D7):** DRAFT -> PROPOSED -> APPROVED / REJECTED / RETURNED; APPROVED -> SUPERSEDED / WITHDRAWN. Content is frozen on submission; a correction is a new revision copied from the returned one; every submitted version is kept. Append-only `assessment_events`, written by trigger in the same transaction, with actor and note. |
 | 2026-12-28 | **Publishing (A+):** the score is copied into `car_specs` with the ID of the immutable approved assessment; publish, supersede, and withdraw are transactional SQL functions; PostgreSQL enforces integrity, validation, and state changes; Java orchestrates. A consistency check finds stale or mismatched scores. Tests must show a replacement superseding an approved assessment while the original evidence and score stay accessible. |
@@ -136,6 +138,9 @@ Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; 
 | 2026-12-28 | **Flyway 10.22.0**, set explicitly in `pom.xml` with `flyway-database-postgresql`: the Spring Boot 3.2.5 BOM's Flyway 9.22.3 ran on PostgreSQL 16 but warned that 16 is untested (supported up to 15). `reset.sql` removed; a local rebuild is drop, create, migrate, reload. |
 | 2026-12-28 | **PR 2 details (owner-approved with the plan):** assessment links move to `assessment_configurations` (each `assessment_trims` row to its trim's single configuration; PR 3 replaces it); one trim can't list the same powertrain twice, and unknown engines or transmission codes count as equal (`UNIQUE NULLS NOT DISTINCT`); engine aliases are stored but edited in SQL only; `public_id` lives only on `configurations`. A `Car` is now a configuration, not a trim (supersedes the trim-level wording of 2026-12-26 and 2026-12-27). `engine_cylinders` stays in `car_specs`. |
 | 2026-12-28 | **Catalogue kinds in practice:** the kind is set once by `DatabaseMain init` (a migration can't know it) and the rule is a SQL function (`require_catalogue_kind`) that every writer calls first, in its own transaction. Names must fit: TEST only on `_test`, REAL never on `_test` or the demo name, DEMO never on `car_dealership` (DEMO is allowed on `_test` so tests can run `recreate-demo`). `recreate-demo` drops only a DEMO catalogue or a database without tables. `DB_URL` still overrides every default. |
+| 2026-12-28 | **PR 3 split (owner-approved):** PR 3a = V3 (records, lifecycle, events, frozen content, revision by copy); PR 3b = V4 (validation, publish / supersede / withdraw as SQL functions, scores carrying their assessment ID, consistency check, CURATION.md rewrite). |
+| 2026-12-28 | **PR 3a decisions (owner):** aftermarket research areas are all 8 CURATION.md categories; evidence links carry a required `basis`, REPORTED (the source states it) or SEARCHED (the result of a deliberate search; a search with no hits is never positive evidence); actors are recorded as role (OWNER or RESEARCHER) plus name, and only OWNER approves, rejects, returns, supersedes or withdraws. No login exists, so the actor is a recorded claim, not proof. Still open for 3b: keep or drop the overall LOW / MEDIUM / HIGH label; whether reliability always needs a `transmission_code`. |
+| 2026-12-28 | **V3 implementation choices:** old assessment rows are refused, not converted (none existed); `assessment_configurations` stays as the explicit coverage list, which the scope describes and PR 3b checks; the actor is passed with transaction-local settings (`assessment_act_as`); sources are shared rows, frozen once submitted research uses them; each RETURNED assessment can be revised once; nothing is ever deleted (an abandoned draft stays a DRAFT). |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -610,3 +615,30 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
   the PR 2a backup, compared column by column. Guards checked on the real databases: `load_seed.sql` refused on
   `car_dealership`; `ImportMain` refused on the demo. The demo on PostgreSQL prints the same output as in memory.
 - `mvn clean test`: **307 tests, 0 failures, 0 errors, 0 skipped** (280 before).
+
+### 2026-12-28 (assessment design PR 3a, branch `stage-5-assessment-records`: item 15, first half)
+- PR 3 split by the owner into 3a (V3, records) and 3b (V4, validation and publishing). Owner decisions: all 8
+  aftermarket categories as research areas (PROGRESS.md's "7" corrected), `basis` REPORTED / SEARCHED, actors as role
+  plus name with decisions OWNER-only.
+- `V3__assessment_records.sql`: refuses to run if old assessment rows exist (none did), then replaces `assessments`,
+  `assessment_configurations` and `assessment_sources` with `assessments` (year range, scope per facet with CHECKs,
+  revision), `assessment_configurations`, `research_areas` (area tied to the dimension by a composite foreign key and
+  a CHECK; conclusion exactly when assessed), `findings`, shared `sources`, `finding_evidence`, `confidence_factors`
+  and `assessment_events`. Triggers: lifecycle and OWNER-only decisions, a status change edits nothing else, final
+  score only on approval, content (and every child table, old and new parent) frozen after DRAFT with a `FOR SHARE`
+  lock, used sources frozen, events written only by triggers and never changed, nothing deleted or truncated,
+  assessments only in REAL or TEST. Functions: `assessment_act_as`, `revise_assessment`.
+- Java: `AssessmentPublisher.publish(id, ownerName)` names the owner for the supersessions it makes;
+  `PublishAssessmentMain <id> <owner name>`. `sql/record_assessment.sql` rewritten for the new tables;
+  new `sql/decide_assessment.sql` (approve, reject, return, revise). Both templates run on a scratch database with
+  their placeholders filled in.
+- Tests: new `AssessmentRecordsTest` (23) and `AssessmentRecordsUpgradeTest` (2); `AssessmentPublisherTest` builds its
+  records through the lifecycle (two rule tests moved to the new class); `CatalogueUpgradeTest` stops at V2.
+- Mutation checks (24, each reverted): 23 caught at once. "No actor needed to create" was not: the creation event
+  already requires an actor, so the before-insert check was a duplicate. It was removed, and removing the event's
+  actor check instead is caught.
+- Local databases: backed up (`backups/car_dealership{,_demo}-2026-12-28-before-v3.dump`, each restored and its counts
+  compared), then `DatabaseMain migrate` on both: `car_dealership` REAL at V3, empty; `car_dealership_demo` DEMO at V3,
+  44 cars. The demo prints the same 201 lines on PostgreSQL as in memory.
+- Not changed: CURATION.md (rewritten in PR 3b; it still mentions `assessment_sources`).
+- `mvn clean test`: **330 tests, 0 failures, 0 errors, 0 skipped** (307 before).

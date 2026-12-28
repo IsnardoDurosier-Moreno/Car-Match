@@ -202,12 +202,40 @@ it into a `Car` (see the JDBC walkthrough below). Practice queries on this schem
 | Table | One row is | Notes |
 |---|---|---|
 | `nhtsa_counts` | one count of recalls or complaints for a make, NHTSA model name, and year | written only from an HTTP 200 response; a failed request leaves the old row (or none) |
-| `assessments` | one human-reviewed reliability or aftermarket assessment of a configuration | status DRAFT, PROPOSED, APPROVED, REJECTED, SUPERSEDED; a CHECK requires final score, confidence and review date when APPROVED |
-| `assessment_configurations` | one configuration an assessment covers | many-to-many: one assessment can cover several configurations (was `assessment_trims` before V2; PR 3 replaces it with scoped assessments) |
-| `assessment_sources` | one source behind an assessment | link, title, kind, evidence kind, date accessed, our one-line finding |
+| `assessments` | one human-reviewed reliability or aftermarket assessment (V3) | year range and scope per facet (engine, transmission, drivetrain: SPECIFIED with a value, ANY with a justification, UNKNOWN); status, proposed and final score, revision |
+| `assessment_configurations` | one configuration an assessment covers | many-to-many, listed explicitly (was `assessment_trims` before V2); PR 3b checks it against the scope |
+| `research_areas` | one researched area of one assessment | area must belong to the dimension (4 reliability, 8 aftermarket); status SUPPORTED / LIMITED / NOT_ASSESSED / INCONCLUSIVE; a conclusion exactly when assessed |
+| `findings` | one finding in an area | our own words, never copied text |
+| `sources` | one source (link, title, kind, date accessed) | shared between assessments; frozen once submitted research uses it |
+| `finding_evidence` | one finding + source + configuration | DIRECT / RELATED, SUPPORTS / CONTRADICTS, evidence kind, basis REPORTED / SEARCHED |
+| `confidence_factors` | one of the six confidence factors of an assessment | SUPPORTS / LIMITS / UNKNOWN with a note |
+| `assessment_events` | one creation or status change | actor role (OWNER or RESEARCHER) and name, note, time; append-only, written only by triggers |
 
 `configurations` holds `nhtsa_recalls_model`, `nhtsa_complaints_model`, `curation_sources`, `curated_as_of` (on
 `trims` before V2); `car_specs` gained `towing_capacity_lbs`, and its two scores became nullable (`CHECK 1-100`).
+
+### Assessment records (V3)
+
+The rules for human-reviewed records live in PostgreSQL itself (triggers and functions in
+`V3__assessment_records.sql`), so they hold for every writer: Java, psql, or a mistake.
+
+- **Actor.** There is no login. `assessment_act_as(role, name, note)` names who is acting (role OWNER or RESEARCHER)
+  for the rest of the transaction only (`set_config(..., true)`); creating or changing the status of an assessment
+  without one is refused. This is a recorded claim, not proof of identity.
+- **Lifecycle.** DRAFT -> PROPOSED (OWNER or RESEARCHER) -> APPROVED / REJECTED / RETURNED (OWNER);
+  APPROVED -> SUPERSEDED / WITHDRAWN (OWNER). Any other change is refused (`assessment_transition_role`). A status
+  change can't edit content; only approval sets the final score and confidence.
+- **Frozen content.** An assessment and everything under it (coverage, areas, findings, evidence, factors) can change
+  only while DRAFT. The trigger checks both the old and the new parent row, so nothing can be moved in or out, and
+  locks the assessment row `FOR SHARE`, so a submission made at the same moment waits for the edit to finish. A source
+  is frozen once submitted research uses it.
+- **History.** Creation and every status change write an `assessment_events` row in the same transaction. Events
+  can't be inserted by hand (`pg_trigger_depth()`), updated, deleted or truncated; assessments are never deleted.
+- **Revision by copy.** `revise_assessment(id)` copies a RETURNED assessment's whole tree into a new DRAFT
+  (`revision_of`, `revision` + 1), sharing its sources. The original stays as it was; each is revised once.
+- **Catalogue kind.** Assessments are refused outside a REAL or TEST catalogue.
+- **Limits.** A superuser can disable triggers; the guards stop mistakes, not a determined administrator. Content
+  validation (complete areas, evidence rules, scope against configurations) and publishing as SQL functions are PR 3b.
 
 ### Import flow (ETL)
 
@@ -218,7 +246,7 @@ NHTSA API ──NhtsaClient──► Ok(count) ──NhtsaImporter──► nhts
                       └──► Failed(reason): nothing stored ───────────────────────────────────────┘
               (successful raw responses saved under data/raw/nhtsa, git-ignored)
 
-sql/record_assessment.sql ──► assessments (+ configurations, sources) ──PublishAssessmentMain──► car_specs scores
+sql/record_assessment.sql ──► DRAFT ─submit─► PROPOSED ──sql/decide_assessment.sql──► APPROVED ──PublishAssessmentMain──► car_specs scores
 ```
 
 - **Extract:** `NhtsaClient` accepts only HTTP 200 with a readable results list whose stated count matches the
@@ -269,7 +297,7 @@ leaves it empty and every program refuses the database until it is set.
 
 | Kind | Database | Allowed writers |
 |---|---|---|
-| REAL | `car_dealership` (starts empty) | `CatalogueLoader` (`ImportMain`), `AssessmentPublisher`, `record_assessment.sql` |
+| REAL | `car_dealership` (starts empty) | `CatalogueLoader` (`ImportMain`), `AssessmentPublisher`, `record_assessment.sql`, `decide_assessment.sql` |
 | DEMO | `car_dealership_demo` | the fixture loader (`seed_cars.sql`, `recreate-demo`) |
 | TEST | `*_test` | all of them |
 
