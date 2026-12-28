@@ -21,6 +21,8 @@
         <hikaricp.version>5.1.0</hikaricp.version>
         <postgresql.version>42.7.3</postgresql.version>
         <spring-boot.version>3.2.5</spring-boot.version>
+        <!-- Set explicitly: the Spring Boot BOM's Flyway 9.22.3 does not support PostgreSQL 16 -->
+        <flyway.version>10.22.0</flyway.version>
     </properties>
 
     <dependencyManagement>
@@ -52,6 +54,18 @@
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
+        </dependency>
+
+        <!-- Stage 5: versioned database migrations. Flyway 10 keeps each database's support in its own module. -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+            <version>${flyway.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+            <version>${flyway.version}</version>
         </dependency>
 
         <!-- Phase 4: REST API -->

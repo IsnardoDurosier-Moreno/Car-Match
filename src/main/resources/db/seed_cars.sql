@@ -4,7 +4,7 @@
 --
 -- Rerunnable and an upsert: rows that already exist are matched by their natural (unique) key and
 -- updated from the CSV, so editing a value in cars.csv and reloading updates the database.
--- Rows removed from cars.csv are NOT deleted; use reset.sql for a clean rebuild.
+-- Rows removed from cars.csv are NOT deleted; for a clean rebuild, recreate the database and migrate it (README).
 -- EXCLUDED is PostgreSQL's name for "the row we tried to insert" inside ON CONFLICT ... DO UPDATE.
 
 -- 1. Makes: one row per distinct make. A discontinued year implies discontinued = TRUE.

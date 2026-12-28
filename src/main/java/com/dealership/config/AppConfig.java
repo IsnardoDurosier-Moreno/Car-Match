@@ -26,7 +26,7 @@ public class AppConfig {
             @Value("${spring.datasource.username:postgres}") String username,
             @Value("${spring.datasource.password:postgres}") String password) {
         CarRepository source = "jdbc".equalsIgnoreCase(repositoryType)
-                ? new JdbcCarRepository(createDataSource(jdbcUrl, username, password))
+                ? new JdbcCarRepository(checkedDataSource(jdbcUrl, username, password))
                 : new InMemoryCarRepository();
         // Dealership policy applies to every car the app can return, whatever the data source.
         return new ExcludedMakesCarRepository(source, DealershipPolicy.EXCLUDED_MAKES);
@@ -37,7 +37,23 @@ public class AppConfig {
         return new RecommendationEngine(carRepository, new CarFilter(), new RecommendationScorer());
     }
 
-    private DataSource createDataSource(String jdbcUrl, String username, String password) {
+    /**
+     * The app refuses to start on a database whose schema is not at the latest migration. It only checks: schema
+     * changes are made by DatabaseMain migrate, never by starting the app (Stage 5 exception to "Spring waits for
+     * Stage 6"; see ARCHITECTURE.md, Migrations).
+     */
+    private DataSource checkedDataSource(String jdbcUrl, String username, String password) {
+        HikariDataSource dataSource = createDataSource(jdbcUrl, username, password);
+        try {
+            new DatabaseMigrations(dataSource).requireUpToDate();
+        } catch (RuntimeException e) {
+            dataSource.close();                 // don't leave a connection pool behind when refusing to start
+            throw e;
+        }
+        return dataSource;
+    }
+
+    private HikariDataSource createDataSource(String jdbcUrl, String username, String password) {
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl(jdbcUrl);
         config.setUsername(username);

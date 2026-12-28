@@ -10,6 +10,7 @@ import com.dealership.preference.UserPreferences;
 import com.dealership.preference.VehicleUseCase;
 import com.dealership.policy.DealershipPolicy;
 import com.dealership.config.DatabaseConfig;
+import com.dealership.config.DatabaseMigrations;
 import com.dealership.repository.CarRepository;
 import com.dealership.repository.ExcludedMakesCarRepository;
 import com.dealership.repository.InMemoryCarRepository;
@@ -36,6 +37,7 @@ public class Main {
         }
         DatabaseConfig database = new DatabaseConfig();
         try {
+            new DatabaseMigrations(database.getDataSource()).requireUpToDate();   // checks only; never migrates
             run(new JdbcCarRepository(database.getDataSource()), "PostgreSQL");
         } finally {
             database.close();                  // shuts down the connection pool so the program can exit
