@@ -16,7 +16,8 @@ import java.util.List;
  * mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.ImportMain -Dexec.args="data/curated/cars.csv"
  * </pre>
  * Options: {@code --skip-nhtsa} (curated data only), {@code --refresh} (ignore saved NHTSA responses).
- * The database comes from DB_URL, DB_USER, DB_PASSWORD (see DatabaseConfig). Saved responses go to data/raw/nhtsa.
+ * The database is the real catalogue, car_dealership, unless DB_URL names another (see DatabaseConfig); it must be a
+ * REAL or TEST catalogue (refused on the demo fixtures). Saved responses go to data/raw/nhtsa.
  */
 public final class ImportMain {
 
@@ -47,6 +48,9 @@ public final class ImportMain {
                         new RawResponseStore(Path.of("data/raw/nhtsa"), options.contains("--refresh")));
                 new NhtsaImporter(client, database.getDataSource()).run(curated.cars(), report);
             }
+        } catch (IllegalStateException e) {
+            System.err.println("Not imported: " + e.getMessage());
+            System.exit(1);
         } finally {
             database.close();
         }

@@ -29,15 +29,18 @@ import java.util.Optional;
  * </ol>
  * A {@link SQLException} is wrapped in {@link RepositoryException}, so callers don't depend on JDBC types.
  * <p>
- * Car ids are the stable public ids ({@code trims.public_id}, e.g. "c001"), the same ids the in-memory
- * repository uses. The internal {@code trims.id} is only used for joins.
+ * Car ids are the stable public ids ({@code configurations.public_id}, e.g. "c001"), the same ids the in-memory
+ * repository uses. The internal {@code configurations.id} is only used for joins.
  */
 public class JdbcCarRepository implements CarRepository {
 
-    /** One row per catalogue entry: the six tables joined back together. */
+    /**
+     * One row per catalogue entry, a configuration (one powertrain of one trim), with its trim, model year, model,
+     * make, specs and pricing joined back on. The engine isn't part of a Car yet, so engines is not joined.
+     */
     private static final String SELECT_CARS = """
             SELECT
-                t.public_id,
+                c.public_id,
                 mk.name AS make_name,
                 m.name AS model_name,
                 t.trim_name,
@@ -49,25 +52,26 @@ public class JdbcCarRepository implements CarRepository {
                 cs.mpg_city,
                 cs.mpg_highway,
                 cs.reliability_score,
-                cs.drivetrain,
+                c.drivetrain,
                 cs.engine_cylinders,
-                cs.transmission,
+                c.transmission,
                 cs.aftermarket_support,
                 mk.discontinued,
                 cs.cargo_capacity_lbs,
                 cs.seating_capacity
-            FROM trims t
+            FROM configurations c
+            JOIN trims t        ON c.trim_id = t.id
             JOIN model_years my ON t.model_year_id = my.id
             JOIN models m       ON my.model_id = m.id
             JOIN makes mk       ON m.make_id = mk.id
-            JOIN car_specs cs   ON cs.trim_id = t.id
-            JOIN pricing p      ON p.trim_id = t.id
+            JOIN car_specs cs   ON cs.configuration_id = c.id
+            JOIN pricing p      ON p.configuration_id = c.id
             """;
 
     // Ordered by public id, the same order as the in-memory repository (see CarRepository.findAll).
     // COLLATE "C" sorts by raw character codes, like Java's String.compareTo; the database's default
     // collation follows language rules that can order dashes, spaces, or mixed case differently.
-    private static final String ORDER_BY_ID = "ORDER BY t.public_id COLLATE \"C\"";
+    private static final String ORDER_BY_ID = "ORDER BY c.public_id COLLATE \"C\"";
     private static final String FIND_ALL_SQL = SELECT_CARS + ORDER_BY_ID;
 
     // The price the budget applies to, matching Car.getEffectivePrice: MSRP for a new model year, used
@@ -76,7 +80,7 @@ public class JdbcCarRepository implements CarRepository {
             "(CASE WHEN my.year >= ? THEN p.msrp ELSE p.used_market_value END)";
 
     // The id is a placeholder: "x' OR '1'='1" is just an id that matches nothing, never SQL.
-    private static final String FIND_BY_ID_SQL = SELECT_CARS + "WHERE t.public_id = ?";
+    private static final String FIND_BY_ID_SQL = SELECT_CARS + "WHERE c.public_id = ?";
 
     private final DataSource dataSource;
     private final CarRowMapper rowMapper;
@@ -193,11 +197,11 @@ public class JdbcCarRepository implements CarRepository {
             params.add(prefs.getRequiredMaxHorsepower());
         }
         if (!prefs.getRequiredDrivetrains().isEmpty()) {
-            conditions.add("cs.drivetrain = ANY(?)");
+            conditions.add("c.drivetrain = ANY(?)");
             params.add(names(prefs.getRequiredDrivetrains()));
         }
         if (!prefs.getRequiredTransmissions().isEmpty()) {
-            conditions.add("cs.transmission = ANY(?)");
+            conditions.add("c.transmission = ANY(?)");
             params.add(names(prefs.getRequiredTransmissions()));
         }
 

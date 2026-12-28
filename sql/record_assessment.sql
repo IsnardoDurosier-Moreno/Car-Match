@@ -9,6 +9,9 @@
 \set ON_ERROR_STOP on
 BEGIN;
 
+-- Assessments belong in the real catalogue (or a test database), never in the demo fixtures.
+SELECT require_catalogue_kind('recording an assessment', 'REAL', 'TEST');
+
 INSERT INTO assessments (dimension, configuration, proposed_score, final_score, confidence, summary,
                          status, methodology_version, prepared_by, reviewed_at)
 VALUES ('<RELIABILITY or AFTERMARKET>',
@@ -23,9 +26,9 @@ VALUES ('<RELIABILITY or AFTERMARKET>',
         <review date like '2026-12-27', or NULL>)
 RETURNING id \gset assessment_
 
--- The catalogue trims it covers, by public id.
-INSERT INTO assessment_trims (assessment_id, trim_id)
-SELECT :assessment_id, id FROM trims WHERE public_id IN ('<id>', '<id>');
+-- The catalogue configurations (cars) it covers, by public id.
+INSERT INTO assessment_configurations (assessment_id, configuration_id)
+SELECT :assessment_id, id FROM configurations WHERE public_id IN ('<id>', '<id>');
 
 -- One row per source: our own one-line finding, never copied text.
 INSERT INTO assessment_sources (assessment_id, url, title, source_kind, evidence_kind, accessed_on, finding)

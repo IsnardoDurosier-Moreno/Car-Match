@@ -9,6 +9,7 @@ import com.dealership.model.VehicleCondition;
 import com.dealership.preference.UserPreferences;
 import com.dealership.preference.VehicleUseCase;
 import com.dealership.policy.DealershipPolicy;
+import com.dealership.config.CatalogueInfo;
 import com.dealership.config.DatabaseConfig;
 import com.dealership.config.DatabaseMigrations;
 import com.dealership.repository.CarRepository;
@@ -27,7 +28,8 @@ public class Main {
 
     /**
      * Runs the demo on the in-memory cars, or on PostgreSQL when REPOSITORY_TYPE=jdbc (the same variable
-     * the Spring app reads). The database is reached with DB_URL, DB_USER and DB_PASSWORD, see DatabaseConfig.
+     * the Spring app reads). The database is the demo fixtures, car_dealership_demo, unless DB_URL names another
+     * (see DatabaseConfig); it must be migrated and its catalogue kind set.
      */
     public static void main(String[] args) {
         boolean useDatabase = "jdbc".equalsIgnoreCase(System.getenv("REPOSITORY_TYPE"));
@@ -35,10 +37,12 @@ public class Main {
             run(new InMemoryCarRepository(), "in-memory (db/cars.csv)");
             return;
         }
-        DatabaseConfig database = new DatabaseConfig();
+        DatabaseConfig database = DatabaseConfig.demo();
         try {
             new DatabaseMigrations(database.getDataSource()).requireUpToDate();   // checks only; never migrates
-            run(new JdbcCarRepository(database.getDataSource()), "PostgreSQL");
+            CatalogueInfo.Kind kind = CatalogueInfo.require(database.getDataSource(), "reading the catalogue",
+                    CatalogueInfo.Kind.values());
+            run(new JdbcCarRepository(database.getDataSource()), "PostgreSQL (" + kind + " catalogue)");
         } finally {
             database.close();                  // shuts down the connection pool so the program can exit
         }

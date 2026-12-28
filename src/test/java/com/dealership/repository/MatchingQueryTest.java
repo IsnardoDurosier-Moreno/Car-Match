@@ -106,7 +106,7 @@ class MatchingQueryTest {
     @Test
     void sqlIsOrderedById() {
         String sql = JdbcCarRepository.buildMatchingQuery(base().build(), 2026).sql();
-        assertTrue(sql.endsWith("ORDER BY t.public_id COLLATE \"C\""), sql);
+        assertTrue(sql.endsWith("ORDER BY c.public_id COLLATE \"C\""), sql);
     }
 
     @Test

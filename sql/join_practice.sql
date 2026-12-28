@@ -9,20 +9,23 @@
 -- "-- expect: N rows" lines are checked by JoinPracticeTest, so this file can't silently go stale.
 --
 -- Table aliases used throughout:  mk = makes, m = models, my = model_years, t = trims,
---                                 cs = car_specs, p = pricing
+--                                 c = configurations, cs = car_specs, p = pricing
+-- Since schema V2 a car is a configuration (one powertrain of one trim), so queries start from configurations.
 
 
 -- Q1. List every car in the catalogue with its price, cheapest MSRP first.
--- Concept: INNER JOIN chain. Each JOIN follows one foreign key: trim -> model year -> model -> make,
--- plus the two 1:1 tables. An INNER JOIN keeps only rows that have a match on both sides.
+-- Concept: INNER JOIN chain. Each JOIN follows one foreign key: configuration -> trim -> model year -> model
+-- -> make, plus the two 1:1 tables (specs and pricing belong to the configuration).
+-- An INNER JOIN keeps only rows that have a match on both sides.
 -- This is the same join JdbcCarRepository runs to rebuild a Car.
 -- expect: 44 rows
 SELECT mk.name AS make, m.name AS model, my.year, t.trim_name AS trim, p.msrp, p.used_market_value
-FROM trims t
+FROM configurations c
+JOIN trims t        ON c.trim_id = t.id
 JOIN model_years my ON t.model_year_id = my.id
 JOIN models m       ON my.model_id = m.id
 JOIN makes mk       ON m.make_id = mk.id
-JOIN pricing p      ON p.trim_id = t.id
+JOIN pricing p      ON p.configuration_id = c.id
 ORDER BY p.msrp, make, model;
 
 
@@ -32,7 +35,8 @@ ORDER BY p.msrp, make, model;
 -- Result: Toyota 6, Ford 5, Honda 5, Chevrolet 3, Nissan 3, Subaru 3, ... 22 makes in total.
 -- expect: 22 rows
 SELECT mk.name AS make, COUNT(*) AS cars
-FROM trims t
+FROM configurations c
+JOIN trims t        ON c.trim_id = t.id
 JOIN model_years my ON t.model_year_id = my.id
 JOIN models m       ON my.model_id = m.id
 JOIN makes mk       ON m.make_id = mk.id
@@ -45,11 +49,12 @@ ORDER BY cars DESC, make;
 -- ROUND(..., 0) keeps the output readable; AVG of DECIMAL returns DECIMAL.
 -- expect: 6 rows
 SELECT mk.name AS make, COUNT(*) AS cars, ROUND(AVG(p.used_market_value), 0) AS avg_used_price
-FROM trims t
+FROM configurations c
+JOIN trims t        ON c.trim_id = t.id
 JOIN model_years my ON t.model_year_id = my.id
 JOIN models m       ON my.model_id = m.id
 JOIN makes mk       ON m.make_id = mk.id
-JOIN pricing p      ON p.trim_id = t.id
+JOIN pricing p      ON p.configuration_id = c.id
 GROUP BY mk.name
 HAVING COUNT(*) >= 3
 ORDER BY avg_used_price DESC;
@@ -86,7 +91,8 @@ ORDER BY mk.name;
 -- expect: 4 rows
 SELECT mk.name AS make, m.name AS model, my.year, mk.discontinued_year,
        mk.discontinued_year - my.year AS years_before_make_ended
-FROM trims t
+FROM configurations c
+JOIN trims t        ON c.trim_id = t.id
 JOIN model_years my ON t.model_year_id = my.id
 JOIN models m       ON my.model_id = m.id
 JOIN makes mk       ON m.make_id = mk.id
@@ -100,11 +106,12 @@ ORDER BY mk.name, m.name;
 -- expect: 5 rows
 SELECT mk.name AS make, m.name AS model, my.year, p.msrp, p.used_market_value,
        ROUND(100.0 * (p.msrp - p.used_market_value) / p.msrp, 1) AS pct_value_lost
-FROM trims t
+FROM configurations c
+JOIN trims t        ON c.trim_id = t.id
 JOIN model_years my ON t.model_year_id = my.id
 JOIN models m       ON my.model_id = m.id
 JOIN makes mk       ON m.make_id = mk.id
-JOIN pricing p      ON p.trim_id = t.id
+JOIN pricing p      ON p.configuration_id = c.id
 ORDER BY pct_value_lost DESC, make, model
 LIMIT 5;
 
@@ -123,11 +130,12 @@ WITH ranked AS (
            (cs.mpg_city + cs.mpg_highway) / 2 AS mpg_combined,
            ROW_NUMBER() OVER (PARTITION BY t.body_style
                               ORDER BY (cs.mpg_city + cs.mpg_highway) / 2 DESC, mk.name, m.name) AS rank_in_style
-    FROM trims t
+    FROM configurations c
+    JOIN trims t        ON c.trim_id = t.id
     JOIN model_years my ON t.model_year_id = my.id
     JOIN models m       ON my.model_id = m.id
     JOIN makes mk       ON m.make_id = mk.id
-    JOIN car_specs cs   ON cs.trim_id = t.id
+    JOIN car_specs cs   ON cs.configuration_id = c.id
 )
 SELECT body_style, make, model, year, mpg_combined
 FROM ranked
@@ -141,19 +149,21 @@ ORDER BY mpg_combined DESC, body_style;
 -- expect: 13 rows
 WITH make_avg AS (
     SELECT m.make_id, AVG(p.used_market_value) AS avg_used
-    FROM trims t
+    FROM configurations c
+    JOIN trims t        ON c.trim_id = t.id
     JOIN model_years my ON t.model_year_id = my.id
     JOIN models m       ON my.model_id = m.id
-    JOIN pricing p      ON p.trim_id = t.id
+    JOIN pricing p      ON p.configuration_id = c.id
     GROUP BY m.make_id
 )
 SELECT mk.name AS make, m.name AS model, my.year, p.used_market_value,
        ROUND(a.avg_used, 0) AS make_avg_used
-FROM trims t
+FROM configurations c
+JOIN trims t        ON c.trim_id = t.id
 JOIN model_years my ON t.model_year_id = my.id
 JOIN models m       ON my.model_id = m.id
 JOIN makes mk       ON m.make_id = mk.id
-JOIN pricing p      ON p.trim_id = t.id
+JOIN pricing p      ON p.configuration_id = c.id
 JOIN make_avg a     ON a.make_id = m.make_id
 WHERE p.used_market_value < a.avg_used
 ORDER BY mk.name, p.used_market_value;
@@ -161,20 +171,21 @@ ORDER BY mk.name, p.used_market_value;
 
 -- Q10. Pairs of different models from the same make with the same body style.
 -- Concept: self-join. The same tables are joined twice under different aliases (a, b).
--- "a.trim_id < b.trim_id" lists each pair once and never pairs a car with itself.
+-- "a.car_id < b.car_id" lists each pair once and never pairs a car with itself.
 -- Result: Chevrolet Camaro SS/Corvette, Honda Accord/Civic, Jeep Grand Cherokee/Wrangler Rubicon,
 -- Nissan 350Z/GT-R, Subaru Impreza/WRX, Toyota Camry/Corolla.
 -- expect: 6 rows
 WITH car AS (
-    SELECT t.id AS trim_id, mk.name AS make, m.name AS model, t.body_style
-    FROM trims t
+    SELECT c.id AS car_id, mk.name AS make, m.name AS model, t.body_style
+    FROM configurations c
+    JOIN trims t        ON c.trim_id = t.id
     JOIN model_years my ON t.model_year_id = my.id
     JOIN models m       ON my.model_id = m.id
     JOIN makes mk       ON m.make_id = mk.id
 )
 SELECT a.make, a.body_style, a.model AS model_a, b.model AS model_b
 FROM car a
-JOIN car b ON b.make = a.make AND b.body_style = a.body_style AND a.trim_id < b.trim_id
+JOIN car b ON b.make = a.make AND b.body_style = a.body_style AND a.car_id < b.car_id
 ORDER BY a.make, a.body_style, model_a, model_b;
 
 
@@ -206,12 +217,13 @@ SELECT mk.name AS make, m.name AS model, my.year, t.trim_name AS trim, t.body_st
        (cs.mpg_city + cs.mpg_highway) / 2 AS mpg_combined,
        CASE WHEN my.year >= EXTRACT(YEAR FROM CURRENT_DATE) THEN p.msrp ELSE p.used_market_value END
            AS effective_price
-FROM trims t
+FROM configurations c
+JOIN trims t        ON c.trim_id = t.id
 JOIN model_years my ON t.model_year_id = my.id
 JOIN models m       ON my.model_id = m.id
 JOIN makes mk       ON m.make_id = mk.id
-JOIN car_specs cs   ON cs.trim_id = t.id
-JOIN pricing p      ON p.trim_id = t.id
+JOIN car_specs cs   ON cs.configuration_id = c.id
+JOIN pricing p      ON p.configuration_id = c.id
 WHERE mk.name <> 'Tesla'
   AND t.body_style IN ('SEDAN', 'HATCHBACK', 'SUV')
   AND (cs.mpg_city + cs.mpg_highway) / 2 >= 30

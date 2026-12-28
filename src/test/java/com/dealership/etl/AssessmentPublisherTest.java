@@ -1,5 +1,6 @@
 package com.dealership.etl;
 
+import com.dealership.repository.TestDatabase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -29,7 +30,7 @@ class AssessmentPublisherTest {
         publisher = new AssessmentPublisher(db);
     }
 
-    /** Inserts an assessment covering the given trims and returns its id. */
+    /** Inserts an assessment covering the given configurations and returns its id. */
     private int assessment(String dimension, String status, Integer finalScore, String... publicIds) throws Exception {
         String reviewed = "APPROVED".equals(status) ? "'2026-12-27'" : "NULL";
         String confidence = finalScore == null ? "NULL" : "'MEDIUM'";
@@ -38,15 +39,16 @@ class AssessmentPublisherTest {
                 + dimension + "', 'test configuration', 70, " + finalScore + ", " + confidence + ", 'test summary', '"
                 + status + "', 'test-v0', 'test', " + reviewed + ") RETURNING id"));
         for (String publicId : publicIds) {
-            execute(db, "INSERT INTO assessment_trims SELECT " + id + ", id FROM trims WHERE public_id = '" + publicId + "'");
+            execute(db, "INSERT INTO assessment_configurations SELECT " + id + ", id FROM configurations "
+                    + "WHERE public_id = '" + publicId + "'");
         }
         return id;
     }
 
     private String scores() throws Exception {
-        return query(db, "SELECT string_agg(t.public_id || '=' || coalesce(cs.reliability_score::text, 'null') || '/'"
-                + " || coalesce(cs.aftermarket_support::text, 'null'), '; ' ORDER BY t.public_id) "
-                + "FROM trims t JOIN car_specs cs ON cs.trim_id = t.id");
+        return query(db, "SELECT string_agg(c.public_id || '=' || coalesce(cs.reliability_score::text, 'null') || '/'"
+                + " || coalesce(cs.aftermarket_support::text, 'null'), '; ' ORDER BY c.public_id) "
+                + "FROM configurations c JOIN car_specs cs ON cs.configuration_id = c.id");
     }
 
     // --- Rules the database enforces ---
@@ -79,12 +81,12 @@ class AssessmentPublisherTest {
     // --- Publishing ---
 
     @Test
-    void publishingCopiesTheFinalScoreToEveryCoveredTrim() throws Exception {
+    void publishingCopiesTheFinalScoreToEveryCoveredConfiguration() throws Exception {
         int id = assessment("RELIABILITY", "APPROVED", 82, "t-civic-sport-2024", "t-civic-hatch-2024");
 
         AssessmentPublisher.Published p = publisher.publish(id);
 
-        assertEquals(2, p.trimsUpdated());
+        assertEquals(2, p.configurationsUpdated());
         assertEquals("t-civic-hatch-2024=82/null; t-civic-sport-2024=82/null", scores());
     }
 
@@ -98,7 +100,7 @@ class AssessmentPublisherTest {
     }
 
     @Test
-    void anAssessmentWithoutTrimsIsRefused() throws Exception {
+    void anAssessmentWithoutConfigurationsIsRefused() throws Exception {
         int id = assessment("AFTERMARKET", "APPROVED", 75);
 
         assertThrows(IllegalStateException.class, () -> publisher.publish(id));
@@ -122,7 +124,7 @@ class AssessmentPublisherTest {
         int narrow = assessment("RELIABILITY", "APPROVED", 65, "t-civic-sport-2024");
 
         IllegalStateException e = assertThrows(IllegalStateException.class, () -> publisher.publish(narrow));
-        assertTrue(e.getMessage().contains("also covers trims"), e.getMessage());
+        assertTrue(e.getMessage().contains("also covers configurations [t-civic-hatch-2024]"), e.getMessage());
         assertEquals("APPROVED", query(db, "SELECT status FROM assessments WHERE id = " + wide));
         assertEquals("t-civic-hatch-2024=80/null; t-civic-sport-2024=80/null", scores());
     }
@@ -134,5 +136,18 @@ class AssessmentPublisherTest {
 
         assertEquals(List.of(), p.superseded());
         assertEquals("t-civic-hatch-2024=null/null; t-civic-sport-2024=90/55", scores());
+    }
+
+    // --- Catalogue kind ---
+
+    @Test
+    void publishingIsRefusedOnTheDemoFixtures() throws Exception {
+        DataSource demo = TestDatabase.migratedDatabase("car_dealership_publish_demo_test");
+        execute(demo, "INSERT INTO catalogue_info (kind) VALUES ('DEMO')");   // as recreate-demo would
+
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> new AssessmentPublisher(demo).publish(1));
+        assertEquals("Refused publishing an assessment: this is a DEMO catalogue; allowed only in REAL or TEST",
+                e.getMessage());
     }
 }

@@ -1,5 +1,7 @@
 package com.dealership.etl;
 
+import com.dealership.config.CatalogueInfo;
+import com.dealership.config.CatalogueInfo.Kind;
 import com.dealership.repository.RepositoryException;
 
 import javax.sql.DataSource;
@@ -11,18 +13,19 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Publishes an owner-approved assessment (CURATION.md): copies its final score into {@code car_specs} for every trim
- * it covers, and marks any earlier approved assessment it replaces as SUPERSEDED. All in one transaction, with the
+ * Publishes an owner-approved assessment (CURATION.md): copies its final score into {@code car_specs} for every
+ * configuration it covers ({@code assessment_configurations}), and marks any earlier approved assessment it replaces as SUPERSEDED. All in one transaction, with the
  * assessment row locked, so a half-published assessment can't exist.
  * <p>
- * Refused (nothing changes) when the assessment is not APPROVED, covers no trims, or would replace an earlier
- * approved assessment that also covers trims this one doesn't: that earlier assessment must be split or replaced
- * explicitly, otherwise some cars would keep a score whose record was superseded.
+ * Refused (nothing changes) when the database is not a REAL or TEST catalogue (the demo's scores are made up and
+ * have no assessments), when the assessment is not APPROVED, covers no configurations, or would replace an earlier
+ * approved assessment that also covers configurations this one doesn't: that earlier assessment must be split or
+ * replaced explicitly, otherwise some cars would keep a score whose record was superseded.
  */
 public class AssessmentPublisher {
 
     /** What was published. */
-    public record Published(int assessmentId, String dimension, int finalScore, int trimsUpdated,
+    public record Published(int assessmentId, String dimension, int finalScore, int configurationsUpdated,
                             List<Integer> superseded) {}
 
     private final DataSource dataSource;
@@ -48,6 +51,7 @@ public class AssessmentPublisher {
     }
 
     private Published publish(Connection conn, int id) throws SQLException {
+        CatalogueInfo.require(conn, "publishing an assessment", Kind.REAL, Kind.TEST);
         String dimension;
         String status;
         Integer finalScore;
@@ -69,23 +73,28 @@ public class AssessmentPublisher {
                     + "; only an APPROVED assessment can be published");
         }
 
-        List<Integer> trims = ints(conn, "SELECT trim_id FROM assessment_trims WHERE assessment_id = ?", id);
-        if (trims.isEmpty()) {
-            throw new IllegalStateException("Assessment " + id + " covers no trims (add rows to assessment_trims)");
+        List<Integer> covered = ints(conn,
+                "SELECT configuration_id FROM assessment_configurations WHERE assessment_id = ?", id);
+        if (covered.isEmpty()) {
+            throw new IllegalStateException("Assessment " + id
+                    + " covers no configurations (add rows to assessment_configurations)");
         }
 
-        // Earlier approved assessments of the same dimension that share a trim with this one.
+        // Earlier approved assessments of the same dimension that share a configuration with this one.
         List<Integer> overlapping = ints(conn, """
-                SELECT DISTINCT a.id FROM assessments a JOIN assessment_trims at ON at.assessment_id = a.id
+                SELECT DISTINCT a.id FROM assessments a JOIN assessment_configurations ac ON ac.assessment_id = a.id
                 WHERE a.status = 'APPROVED' AND a.dimension = ? AND a.id <> ?
-                  AND at.trim_id IN (SELECT trim_id FROM assessment_trims WHERE assessment_id = ?)
+                  AND ac.configuration_id IN
+                      (SELECT configuration_id FROM assessment_configurations WHERE assessment_id = ?)
                 ORDER BY a.id""", dimension, id, id);
         for (int other : overlapping) {
-            List<Integer> notCovered = ints(conn, """
-                    SELECT trim_id FROM assessment_trims WHERE assessment_id = ?
-                    EXCEPT SELECT trim_id FROM assessment_trims WHERE assessment_id = ?""", other, id);
+            List<String> notCovered = strings(conn, """
+                    SELECT c.public_id FROM configurations c WHERE c.id IN (
+                        SELECT configuration_id FROM assessment_configurations WHERE assessment_id = ?
+                        EXCEPT SELECT configuration_id FROM assessment_configurations WHERE assessment_id = ?)
+                    ORDER BY c.public_id COLLATE "C\"""", other, id);
             if (!notCovered.isEmpty()) {
-                throw new IllegalStateException("Approved assessment " + other + " also covers trims "
+                throw new IllegalStateException("Approved assessment " + other + " also covers configurations "
                         + notCovered + " that assessment " + id + " does not; replace or split it explicitly");
             }
         }
@@ -98,7 +107,8 @@ public class AssessmentPublisher {
         };
         int updated;
         try (PreparedStatement stmt = conn.prepareStatement("UPDATE car_specs SET " + column + " = ? "
-                + "WHERE trim_id IN (SELECT trim_id FROM assessment_trims WHERE assessment_id = ?)")) {
+                + "WHERE configuration_id IN "
+                + "(SELECT configuration_id FROM assessment_configurations WHERE assessment_id = ?)")) {
             stmt.setInt(1, finalScore);
             stmt.setInt(2, id);
             updated = stmt.executeUpdate();
@@ -122,6 +132,21 @@ public class AssessmentPublisher {
                 List<Integer> result = new ArrayList<>();
                 while (rs.next()) {
                     result.add(rs.getInt(1));
+                }
+                return result;
+            }
+        }
+    }
+
+    private static List<String> strings(Connection conn, String sql, Object... values) throws SQLException {
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) {
+                stmt.setObject(i + 1, values[i]);
+            }
+            try (ResultSet rs = stmt.executeQuery()) {
+                List<String> result = new ArrayList<>();
+                while (rs.next()) {
+                    result.add(rs.getString(1));
                 }
                 return result;
             }

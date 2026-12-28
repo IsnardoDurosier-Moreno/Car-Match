@@ -1,0 +1,153 @@
+package com.dealership.config;
+
+import com.dealership.config.DatabaseConfig.DbSettings;
+import org.postgresql.copy.CopyManager;
+import org.postgresql.core.BaseConnection;
+import org.postgresql.ds.PGSimpleDataSource;
+
+import javax.sql.DataSource;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.Optional;
+
+/**
+ * The demo catalogue: the made-up fixtures in {@code db/cars.csv} (made-up prices and scores, no assessments), kept in
+ * {@code car_dealership_demo} so they never mix with the real catalogue (decision D6).
+ * <ul>
+ *   <li>{@link #loadFixtures} loads them the same way {@code load_seed.sql} does in psql: staging table, COPY,
+ *       normalize. {@code seed_cars.sql} itself refuses to run unless the database is a DEMO or TEST catalogue.</li>
+ *   <li>{@link #recreate} rebuilds a demo database from nothing: drop, create, migrate, mark DEMO, load. It refuses
+ *       to drop a database that is not already a DEMO catalogue (or completely empty).</li>
+ * </ul>
+ */
+public final class DemoCatalogue {
+
+    private DemoCatalogue() {
+    }
+
+    /**
+     * Loads the fixtures into a migrated DEMO or TEST database, in the caller's transaction if one is open.
+     * psql's {@code \copy} isn't available over JDBC, so the CSV goes through the driver's COPY API.
+     */
+    public static void loadFixtures(Connection conn) throws SQLException {
+        execute(conn, "db/seed_staging.sql");
+        try (Reader csv = new InputStreamReader(resource("db/cars.csv"), StandardCharsets.UTF_8)) {
+            new CopyManager(conn.unwrap(BaseConnection.class))
+                    .copyIn("COPY car_seed FROM STDIN WITH (FORMAT csv, HEADER true)", csv);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not read db/cars.csv", e);
+        }
+        execute(conn, "db/seed_cars.sql");
+    }
+
+    /**
+     * Drops and rebuilds the database named in {@code target}: create, migrate, set its kind to DEMO, load the
+     * fixtures. Nothing is dropped unless the existing database is a DEMO catalogue or has no tables at all.
+     *
+     * @return how many cars (configurations) the rebuilt database holds
+     * @throws IllegalStateException if the existing database is anything else (it is left untouched)
+     */
+    public static int recreate(DbSettings target) throws SQLException {
+        String name = target.database();
+        if (name.equals(DatabaseConfig.REAL_DATABASE)) {
+            throw new IllegalStateException("recreate-demo never touches " + name + ", the real catalogue");
+        }
+        DbSettings server = target.withDatabase("postgres");
+        try (Connection admin = DriverManager.getConnection(server.jdbcUrl(), server.username(), server.password());
+             Statement stmt = admin.createStatement()) {
+            if (exists(admin, name)) {
+                requireDroppable(target);
+                stmt.execute("DROP DATABASE " + name + " WITH (FORCE)");   // name checked: [a-z_]+ (DbSettings)
+            }
+            stmt.execute("CREATE DATABASE " + name);
+        }
+
+        DataSource demo = dataSource(target);
+        new DatabaseMigrations(demo).migrate();
+        CatalogueInfo.init(demo, CatalogueInfo.Kind.DEMO);
+        try (Connection conn = demo.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                loadFixtures(conn);
+                conn.commit();
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            }
+            try (Statement stmt = conn.createStatement();
+                 ResultSet rs = stmt.executeQuery("SELECT count(*) FROM configurations")) {
+                rs.next();
+                return rs.getInt(1);
+            }
+        }
+    }
+
+    /** Refuses unless the database is a DEMO catalogue or has no tables at all. */
+    private static void requireDroppable(DbSettings target) throws SQLException {
+        DataSource existing = dataSource(target);
+        try (Connection conn = existing.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(
+                     "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")) {
+            rs.next();
+            if (rs.getInt(1) == 0) {
+                return;
+            }
+        }
+        Optional<CatalogueInfo.Kind> kind;
+        try {
+            kind = CatalogueInfo.read(existing);
+        } catch (IllegalStateException e) {
+            kind = Optional.empty();            // tables, but no catalogue_info: built before V2, or not by us
+        }
+        if (kind.orElse(null) != CatalogueInfo.Kind.DEMO) {
+            throw new IllegalStateException(target.database() + " exists and is "
+                    + kind.map(k -> "a " + k + " catalogue").orElse("not marked as a DEMO catalogue")
+                    + "; refusing to drop it. Check what it holds and drop it yourself if it is disposable.");
+        }
+    }
+
+    private static boolean exists(Connection admin, String name) throws SQLException {
+        try (PreparedStatement stmt = admin.prepareStatement("SELECT 1 FROM pg_database WHERE datname = ?")) {
+            stmt.setString(1, name);
+            try (ResultSet rs = stmt.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    private static DataSource dataSource(DbSettings settings) {
+        PGSimpleDataSource dataSource = new PGSimpleDataSource();
+        dataSource.setURL(settings.jdbcUrl());
+        dataSource.setUser(settings.username());
+        dataSource.setPassword(settings.password());
+        return dataSource;
+    }
+
+    /** Sends a classpath SQL file to PostgreSQL whole; the driver handles multiple statements and comments. */
+    private static void execute(Connection conn, String path) throws SQLException {
+        try (InputStream in = resource(path); Statement stmt = conn.createStatement()) {
+            stmt.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not read " + path, e);
+        }
+    }
+
+    private static InputStream resource(String path) {
+        InputStream in = DemoCatalogue.class.getClassLoader().getResourceAsStream(path);
+        if (in == null) {
+            throw new IllegalStateException("Missing classpath resource " + path);
+        }
+        return in;
+    }
+}

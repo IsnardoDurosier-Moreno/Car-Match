@@ -1,1 +1,1 @@
-id,make,make_discontinued_year,model,year,trim,body_style,msrp,used_market_value,horsepower,mpg_city,mpg_highway,drivetrain,engine_cylinders,transmission,cargo_capacity_lbs,towing_capacity_lbs,seating_capacity,nhtsa_recalls_model,nhtsa_complaints_model,sources,as_of
+id,make,make_discontinued_year,model,year,trim,body_style,msrp,used_market_value,horsepower,mpg_city,mpg_highway,drivetrain,engine_builder,engine_code,engine_cylinders,transmission,transmission_code,cargo_capacity_lbs,towing_capacity_lbs,seating_capacity,nhtsa_recalls_model,nhtsa_complaints_model,sources,as_of

@@ -22,7 +22,7 @@ public class AppConfig {
     @Bean
     CarRepository carRepository(
             @Value("${dealership.repository.type:inmemory}") String repositoryType,
-            @Value("${spring.datasource.url:jdbc:postgresql://localhost:5432/car_dealership}") String jdbcUrl,
+            @Value("${spring.datasource.url:jdbc:postgresql://localhost:5432/car_dealership_demo}") String jdbcUrl,
             @Value("${spring.datasource.username:postgres}") String username,
             @Value("${spring.datasource.password:postgres}") String password) {
         CarRepository source = "jdbc".equalsIgnoreCase(repositoryType)
@@ -38,14 +38,15 @@ public class AppConfig {
     }
 
     /**
-     * The app refuses to start on a database whose schema is not at the latest migration. It only checks: schema
-     * changes are made by DatabaseMain migrate, never by starting the app (Stage 5 exception to "Spring waits for
-     * Stage 6"; see ARCHITECTURE.md, Migrations).
+     * The app refuses to start on a database whose schema is not at the latest migration, or whose catalogue kind is
+     * not set (DatabaseMain init). It only checks: schema changes are made by DatabaseMain migrate, never by starting
+     * the app (Stage 5 exception to "Spring waits for Stage 6"; see ARCHITECTURE.md, Migrations).
      */
     private DataSource checkedDataSource(String jdbcUrl, String username, String password) {
         HikariDataSource dataSource = createDataSource(jdbcUrl, username, password);
         try {
             new DatabaseMigrations(dataSource).requireUpToDate();
+            CatalogueInfo.require(dataSource, "starting the app", CatalogueInfo.Kind.values());
         } catch (RuntimeException e) {
             dataSource.close();                 // don't leave a connection pool behind when refusing to start
             throw e;
