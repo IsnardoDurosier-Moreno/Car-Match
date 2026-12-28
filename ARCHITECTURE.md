@@ -48,7 +48,7 @@ Entry points: `Main` (console demo, no Spring), `CarDealershipApplication` (Spri
 4. **Immutable domain objects.** `Car` and `UserPreferences` have `final` fields and defensive set
    copies, so they cannot change during a recommendation run.
 5. **Normalized schema.** makes → models → model_years → trims, with `car_specs` and `pricing` 1:1
-   on trims. See [Database](#database-postgresql) below and `src/main/resources/db/schema.sql`.
+   on trims. See [Database](#database-postgresql) below and the migrations in `src/main/resources/db/migration/`.
 6. **Each criterion has exactly one job: requirement or preference.** Requirements are pass/fail in
    `CarFilter`; preferences only affect ranking in `RecommendationScorer`. Where both make sense
    (budget min, drivetrain, transmission, min MPG, min/max horsepower) there are separate
@@ -159,8 +159,8 @@ with `discontinued_year`; `used_market_value <= msrp`.
 
 | File (`src/main/resources/db/`) | Purpose |
 |---|---|
-| `schema.sql` | creates all tables, constraints, and indexes; rerunnable (`IF NOT EXISTS`) |
-| `reset.sql` | development only: drops all tables, for a clean rebuild after schema changes |
+| `migration/V1__stage5_baseline.sql` | the schema as it stood when migrations were introduced (the former `schema.sql`, moved unchanged) |
+| `migration/V<n>__*.sql` | every later schema change, one numbered file each (see Migrations) |
 | `cars.csv` | **the** seed catalogue: one flat row per car (also read by `CarSeedData`) |
 | `seed_staging.sql` | TEMP staging table with the CSV's columns |
 | `seed_cars.sql` | normalizes staging into the six tables with set-based upserts, parents first |
@@ -205,9 +205,28 @@ sql/record_assessment.sql ──► assessments (+ trims, sources) ──Publish
 - **Load:** `CatalogueLoader` upserts parents first in one transaction and never touches the two scores. Importing
   the same file twice changes nothing.
 
-**Schema changes:** `IF NOT EXISTS` skips existing tables, so new constraints don't reach an existing database;
-rebuild with `reset.sql` + `schema.sql` + `load_seed.sql`. That is fine while the database holds only reloadable
-catalogue data. Versioned migrations (e.g. Flyway) are planned for Stage 7, when user data appears.
+### Migrations (Flyway)
+
+Human-reviewed assessments can't be reloaded from a file, so schema changes are versioned before any are entered.
+This was planned for Stage 7 and was brought forward to Stage 5 by the owner's decision (M1).
+
+- **Every schema change is a numbered file** in `src/main/resources/db/migration`, applied once and in order, each
+  in its own transaction. An applied file is never edited; a change is a new version.
+- **V1 is the baseline:** the former `schema.sql`, moved with `git mv` and not edited (git records it as an
+  unchanged rename). Its header comment still describes the old rerunnable workflow, which no longer applies.
+- **No database is baselined.** Every database is built from V1 by migrations, so its history
+  (`flyway_schema_history`) always starts at V1. A database that has tables but no history is refused.
+- **Settings** (`DatabaseMigrations`): `baselineOnMigrate = false`, `cleanDisabled = true`, `outOfOrder = false`,
+  `validateOnMigrate = true`. Flyway 10.22.0 with its PostgreSQL module, set explicitly in `pom.xml`: the Spring
+  Boot BOM's Flyway 9.22.3 does not support PostgreSQL 16.
+- **Only `DatabaseMain migrate` changes a schema** (and the tests, on their own `_test` databases). `Main`,
+  `ImportMain`, `PublishAssessmentMain`, and the Spring app check the schema at startup with `requireUpToDate()` and
+  refuse an empty database, one with tables but no history, one with migrations not applied yet, or one whose
+  applied migration no longer matches its file. Spring's own Flyway startup migration is disabled
+  (`spring.flyway.enabled=false`); the check sits in `AppConfig`, a narrow Stage 5 exception to "Spring waits for
+  Stage 6".
+- **Rebuilding a local database** means dropping it, creating it empty, migrating, and reloading the seed data (README).
+  There is no drop-all script any more.
 
 ## JDBC walkthrough
 

@@ -1,5 +1,6 @@
 package com.dealership.repository;
 
+import com.dealership.config.DatabaseMigrations;
 import com.dealership.model.BodyStyle;
 import com.dealership.model.Drivetrain;
 import com.dealership.model.Transmission;
@@ -23,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * Checks the constraints in schema.sql against a real PostgreSQL server, using the throwaway
+ * Checks the schema's constraints (built by the migrations in db/migration) against a real PostgreSQL server, using the throwaway
  * {@link TestDatabase} (the app's own database is never touched). If no server is reachable,
  * every test is <b>skipped</b> (not failed), so the build still works without PostgreSQL.
  * <p>
@@ -57,14 +58,15 @@ class SchemaTest {
         }
     }
 
-    // ---- Items 2 and 3: rerunnable schema and seeds, unique trims ----
+    // ---- Items 2 and 3: rerunnable migrations and seeds, unique trims ----
 
     @Test
-    void runningSchemaAndSeedsAgainChangesNothing() throws Exception {
+    void migratingAndSeedingAgainChangesNothing() throws Exception {
         Map<String, Integer> before = rowCounts();
         assertTrue(before.get("trims") > 0, "seed data should have loaded");
 
-        assertDoesNotThrow(() -> TestDatabase.loadSchemaAndSeed(conn));
+        assertEquals(0, new DatabaseMigrations(TestDatabase.dataSource()).migrate(), "already up to date");
+        assertDoesNotThrow(() -> TestDatabase.loadSeed(conn));
 
         assertEquals(before, rowCounts());
     }

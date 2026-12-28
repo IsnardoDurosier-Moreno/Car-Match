@@ -3,7 +3,7 @@
 ## Current status
 
 - **Stage:** 5 (Vehicle data import), in progress. Stages 0-4 complete.
-- **Branch:** `stage-5-scoring-coverage` (assessment design, PR 1 of 4: recommendation scoring)
+- **Branch:** `stage-5-flyway-baseline` (assessment design, PR 2a of 4: Flyway baseline)
 
 ## Stage progress
 
@@ -16,7 +16,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 2 | SQL and database design | **100%** (10 of 10) |
 | 3 | JDBC | **100%** (8 of 8) |
 | 4 | Backend architecture | **100%** (9 of 9) |
-| 5 | Vehicle data import (ETL) | **53%** (8 of 15) |
+| 5 | Vehicle data import (ETL) | **60%** (9 of 15) |
 | 6 | REST API (Spring Boot) | 0% |
 | 7 | Users and saved data | 0% |
 | 8 | Frontend | 0% |
@@ -91,7 +91,7 @@ for approval first), PR 3 = items 8-10.
 Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; each PR authorized separately):
 - [x] 12. PR 1, recommendation scoring: fixed weights for every car; demonstrated match, potential match, and
   coverage; unassessed criteria never strengths, drawbacks, or a score of 0; explicit all-zero ratings rejected
-- [ ] 13. PR 2a, Flyway: `V1__stage5_baseline.sql` = today's `schema.sql` moved unchanged; databases rebuilt from
+- [x] 13. PR 2a, Flyway: `V1__stage5_baseline.sql` = today's `schema.sql` moved unchanged; databases rebuilt from
   migrations (no `baseline` command); app and commands validate, never migrate on their own
 - [ ] 14. PR 2, catalogue configurations: `engines` and `configurations` (V2, data-preserving); separate REAL, DEMO,
   and TEST databases with `catalogue_info` guards
@@ -133,6 +133,7 @@ Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; 
 | 2026-12-28 | **Publishing (A+):** the score is copied into `car_specs` with the ID of the immutable approved assessment; publish, supersede, and withdraw are transactional SQL functions; PostgreSQL enforces integrity, validation, and state changes; Java orchestrates. A consistency check finds stale or mismatched scores. Tests must show a replacement superseding an approved assessment while the original evidence and score stay accessible. |
 | 2026-12-28 | **Databases (D6):** real catalogue in `car_dealership` (starts empty), fixtures in `car_dealership_demo`, tests in `*_test`; fixtures and fixture assessments are refused in the real catalogue. |
 | 2026-12-28 | **Migrations brought forward from Stage 7 (M1, owner-approved change to the ROADMAP order):** Flyway is introduced immediately before PR 2, so human-reviewed records are never protected only by backups. |
+| 2026-12-28 | **Flyway 10.22.0**, set explicitly in `pom.xml` with `flyway-database-postgresql`: the Spring Boot 3.2.5 BOM's Flyway 9.22.3 ran on PostgreSQL 16 but warned that 16 is untested (supported up to 15). `reset.sql` removed; a local rebuild is drop, create, migrate, reload. |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -554,3 +555,24 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
 - `mvn clean test`: **271 tests, 0 failures, 0 errors, 0 skipped**.
 - Not changed: CURATION.md (rewritten in PR 3); it still says an unassessed criterion is "left out of that car's
   match", which this PR makes out of date.
+
+### 2026-12-28 (assessment design PR 2a, branch `stage-5-flyway-baseline`: item 13)
+- Backed up `car_dealership` (`pg_dump -Fc` into the git-ignored `backups/`), restored it into a scratch database,
+  and compared row counts table by table: identical. Scratch database dropped.
+- Checked Flyway against PostgreSQL 16 in a throwaway database before building on it: 9.22.3 works but warns that
+  16 is untested; 10.22.0 works without warnings, so 10.22.0 is used.
+- `schema.sql` moved with `git mv` to `db/migration/V1__stage5_baseline.sql`, unedited (git: rename, 100%).
+  `reset.sql` removed. New `DatabaseMigrations` (one place for Flyway's settings; `migrate`, `history`,
+  `requireUpToDate`, `problems`) and `DatabaseMain migrate | info | validate`.
+- `Main` (JDBC mode), `ImportMain`, `PublishAssessmentMain`, and `AppConfig` check the schema at startup and never
+  migrate; `spring.flyway.enabled=false`.
+- Tests build every database with the real migrations; `TestDatabase` creates and drops only names ending in
+  `_test`. New `DatabaseMigrationsTest` (9): built from V1, migrating twice applies nothing, empty database refused,
+  tables without history refused and never baselined, a database behind the code refused, an edited migration
+  refused, clean disabled, non-test names refused, the app refuses to start on an unmigrated database.
+- Local `car_dealership` rebuilt through Flyway (history starts at V1) and reloaded: row counts equal the backup;
+  the demo on PostgreSQL prints the same 201 lines as in memory.
+- Mutation checks (each reverted, each caught by a test): baselining tables without history, allowing Flyway
+  clean, the app skipping its schema check, the test helper dropping any database name, ignoring pending
+  migrations, ignoring an edited migration.
+- `mvn clean test`: **280 tests, 0 failures, 0 errors, 0 skipped**.

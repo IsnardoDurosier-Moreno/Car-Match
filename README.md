@@ -16,9 +16,27 @@ A Java-based car recommendation engine that ranks vehicles against user preferen
 mvn test
 ```
 
-The database tests (`JdbcCarRepositoryTest`, `RepositoryParityTest`, `SchemaTest`, `SeedConsistencyTest`, `JoinPracticeTest`, and the `etl` loader, importer, and publisher tests) run against a local PostgreSQL server, using `DB_URL`, `DB_USER`, and `DB_PASSWORD` (same defaults as the app). They create and drop their own `car_dealership_test` database and never touch your data. Without a reachable server they are skipped, not failed. Docker is not needed.
+The database tests (`JdbcCarRepositoryTest`, `RepositoryParityTest`, `SchemaTest`, `SeedConsistencyTest`, `JoinPracticeTest`, and the `etl` loader, importer, and publisher tests) run against a local PostgreSQL server, using `DB_URL`, `DB_USER`, and `DB_PASSWORD` (same defaults as the app). They create and drop their own databases (every name ends in `_test`), build them with the real migrations, and never touch your data. Without a reachable server they are skipped, not failed. Docker is not needed.
 
-After `schema.sql` changes, rebuild a local database with `src/main/resources/db/reset.sql` (development only: drops all tables), then rerun `schema.sql` and `load_seed.sql`.
+### Database schema (migrations)
+
+The schema is built and changed only by versioned migrations in `src/main/resources/db/migration` (Flyway; see [ARCHITECTURE.md](ARCHITECTURE.md#migrations-flyway)). For the database named by `DB_URL`:
+
+```bash
+mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="migrate"    # apply pending migrations
+mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="info"       # list migrations and their state
+mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="validate"   # check only
+```
+
+The app and the import commands never migrate; they refuse to start until the schema is up to date.
+
+To rebuild a local database that holds only reloadable data (back it up first with `pg_dump -Fc`):
+
+```bash
+psql -U postgres -h localhost -d postgres -c "DROP DATABASE car_dealership" -c "CREATE DATABASE car_dealership"
+mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="migrate"
+psql -U postgres -h localhost -d car_dealership -f src/main/resources/db/load_seed.sql
+```
 
 ### Importing real vehicle data (Stage 5)
 
@@ -80,10 +98,10 @@ Returns details for a single car by ID.
 
 ## JDBC Mode
 
-1. Create a PostgreSQL database named `car_dealership`
-2. From the project root, create the tables and load the seed catalogue (`cars.csv`):
+1. Create an empty PostgreSQL database named `car_dealership`
+2. From the project root, build the schema with the migrations and load the seed catalogue (`cars.csv`):
    ```bash
-   psql -U postgres -h localhost -d car_dealership -f src/main/resources/db/schema.sql
+   mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="migrate"
    psql -U postgres -h localhost -d car_dealership -f src/main/resources/db/load_seed.sql
    ```
 3. Set environment variables and start:

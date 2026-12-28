@@ -1,5 +1,6 @@
 package com.dealership.repository;
 
+import com.dealership.config.DatabaseMigrations;
 import org.postgresql.copy.CopyManager;
 import org.postgresql.core.BaseConnection;
 import org.postgresql.ds.PGSimpleDataSource;
@@ -20,8 +21,11 @@ import java.sql.Statement;
  * <p>
  * Connection settings come from the same environment variables as the app (DB_URL, DB_USER, DB_PASSWORD,
  * with the same defaults). The database named in DB_URL is never touched: on first use this class drops
- * and recreates {@value #NAME} and loads the schema and seed data into it. If no server is reachable,
+ * and recreates {@value #NAME}, builds its schema with the real migrations (the same files and the same Flyway
+ * settings as {@code DatabaseMain migrate}), and loads the seed data into it. If no server is reachable,
  * {@link #skipReason()} explains why and tests should skip themselves.
+ * <p>
+ * Only databases whose names end in {@code _test} are ever created or dropped here.
  */
 public final class TestDatabase {
 
@@ -64,9 +68,22 @@ public final class TestDatabase {
      * commit their own transactions, such as the importer's, so they never disturb the shared seed catalogue.
      * Call {@link #skipReason()} first.
      */
-    public static DataSource freshDatabase(String name) throws SQLException, IOException {
-        if (!name.matches("[a-z_]+")) {
-            throw new IllegalArgumentException("Database name must be lower-case letters and underscores: " + name);
+    public static DataSource freshDatabase(String name) throws SQLException {
+        DataSource fresh = emptyDatabase(name);
+        new DatabaseMigrations(fresh).migrate();
+        return fresh;
+    }
+
+    /**
+     * A separate database with no tables at all (not even migrated), dropped and recreated on every call.
+     * Call {@link #skipReason()} first.
+     *
+     * @throws IllegalArgumentException unless the name ends in {@code _test}, so a real database can never be dropped
+     */
+    public static DataSource emptyDatabase(String name) throws SQLException {
+        if (!name.matches("[a-z_]+_test")) {
+            throw new IllegalArgumentException(
+                    "Test database names must be lower-case letters and underscores ending in _test: " + name);
         }
         String serverUrl = url.substring(0, url.length() - NAME.length());
         try (Connection admin = DriverManager.getConnection(serverUrl + "postgres", user, password);
@@ -78,18 +95,14 @@ public final class TestDatabase {
         fresh.setURL(serverUrl + name);
         fresh.setUser(user);
         fresh.setPassword(password);
-        try (Connection c = fresh.getConnection()) {
-            execute(c, "schema.sql");
-        }
         return fresh;
     }
 
     /**
-     * Runs schema.sql, then loads cars.csv the same way load_seed.sql does: staging table, COPY, normalize.
-     * psql's {@code \copy} isn't available over JDBC, so the CSV goes through the driver's COPY API instead.
+     * Loads cars.csv the same way load_seed.sql does: staging table, COPY, normalize. The schema must already be
+     * migrated. psql's {@code \copy} isn't available over JDBC, so the CSV goes through the driver's COPY API.
      */
-    static void loadSchemaAndSeed(Connection c) throws SQLException, IOException {
-        execute(c, "schema.sql");
+    static void loadSeed(Connection c) throws SQLException, IOException {
         execute(c, "seed_staging.sql");
         try (Reader csv = Files.newBufferedReader(DB_DIR.resolve("cars.csv"), StandardCharsets.UTF_8)) {
             new CopyManager(c.unwrap(BaseConnection.class))
@@ -123,8 +136,9 @@ public final class TestDatabase {
             return;
         }
 
+        new DatabaseMigrations(dataSource()).migrate();
         try (Connection c = connect()) {
-            loadSchemaAndSeed(c);
+            loadSeed(c);
         }
     }
 

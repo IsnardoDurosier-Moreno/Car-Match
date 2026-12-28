@@ -1,6 +1,7 @@
 package com.dealership.etl;
 
 import com.dealership.config.DatabaseConfig;
+import com.dealership.config.DatabaseMigrations;
 
 /**
  * Publishes one approved assessment (see AssessmentPublisher and sql/record_assessment.sql):
@@ -20,6 +21,7 @@ public final class PublishAssessmentMain {
         }
         DatabaseConfig database = new DatabaseConfig();
         try {
+            new DatabaseMigrations(database.getDataSource()).requireUpToDate();   // checks only; never migrates
             AssessmentPublisher.Published p = new AssessmentPublisher(database.getDataSource())
                     .publish(Integer.parseInt(args[0]));
             System.out.printf("Published assessment %d: %s = %d for %d trim(s); superseded %s%n",

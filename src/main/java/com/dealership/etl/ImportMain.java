@@ -1,6 +1,7 @@
 package com.dealership.etl;
 
 import com.dealership.config.DatabaseConfig;
+import com.dealership.config.DatabaseMigrations;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,6 +38,7 @@ public final class ImportMain {
 
         DatabaseConfig database = new DatabaseConfig();
         try {
+            new DatabaseMigrations(database.getDataSource()).requireUpToDate();   // checks only; never migrates
             CatalogueLoader loader = new CatalogueLoader(database.getDataSource());
             report.loaded(loader.load(curated.cars()));
             loader.unassessedIds().forEach(report::missing);
