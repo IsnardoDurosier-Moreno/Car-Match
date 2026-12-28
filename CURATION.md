@@ -12,30 +12,25 @@ CarMatch has two human-reviewed dimensions, both scored **1-100**:
 
 ## Principles
 
-1. **Research is assisted; decisions are human.** AI may gather and summarize evidence and propose a score with its
-   reasoning. Only the owner sets a final score. A proposed score is never shown to shoppers or used in rankings.
-2. **A score describes a configuration, not a car.** An assessment is about, for example, "2016-2021 Honda Civic with
-   the 1.5L turbo and CVT": how that design tends to hold up. It says nothing about one used vehicle's condition,
-   maintenance, accident history, or mileage. That would belong to an individual listing or a vehicle-history report,
-   which CarMatch does not have. The shopper-facing explanation (Stage 8) must say so.
-3. **Every score shows its evidence.** A final score keeps its research summary, sources, confidence, configuration,
-   review date, and the rubric version it was scored against.
-4. **Respect each source's terms.** Public visibility is not permission to scrape or republish. See
-   [Using sources](#using-sources).
+1. **Research is assisted; decisions are human.** AI may gather and summarize evidence and propose a score with its reasoning. Only the owner sets a final score. A proposed score is never shown to shoppers or used in rankings.
+
+2. **A score describes a configuration, not a car.** An assessment is about, for example, "2016-2021 Honda Civic with the 1.5L turbo and CVT": how that design tends to hold up. It says nothing about one used vehicle's condition, maintenance, accident history, or mileage. That would belong to an individual listing or a vehicle-history report, which CarMatch does not have. The shopper-facing explanation (Stage 8) must say so.
+
+3. **Every score shows its evidence.** A final score keeps its research summary, sources, confidence, configuration, review date, and the rubric version it was scored against.
+
+4. **Respect each source's terms.** Public visibility is not permission to scrape or republish. See [Using sources](#using-sources).
 
 ## Research questions
 
 **Reliability**
 - Which problems recur, and which mechanical weaknesses are known?
 - How severe is each (safety, breakdown, drivability, comfort, cosmetic), and what does a repair typically cost?
-- Which model years, engines, and transmissions are affected, and was the problem fixed (recall, technical service
-  bulletin, revised part, redesign)?
+- Which model years, engines, and transmissions are affected, and was the problem fixed (recall, technical service bulletin, revised part, redesign)?
 - What do long-term owners report at high mileage?
 
 **Aftermarket support**
 - Are replacement and maintenance parts easy to get (manufacturer and independent)?
-- Which aftermarket manufacturers support the car, and with what: performance, cosmetic, functional (suspension,
-  lighting, towing, storage) parts?
+- Which aftermarket manufacturers support the car, and with what: performance, cosmetic, functional (suspension, lighting, towing, storage) parts?
 - Is there an active community, with build threads, guides, and technical documentation (service manuals, wiring)?
 - Is there tuning support (engine management software, tuners who know the platform)?
 
@@ -53,12 +48,11 @@ Each source used is classified. Only some kinds add weight.
 | Speculation | opinion or prediction without first-hand evidence | none; may point to what to verify |
 | Duplicate | the same story re-posted, cross-posted, quoted, or summarized elsewhere | none beyond the original |
 
-- **NHTSA complaints** are structured owner reports. They are de-duplicated by complaint number (`odiNumber`), and
-  counts are not divided by sales volume, so a best-seller collects more. They are inputs to the research, not a score
-  (see [DATA_SOURCES.md](DATA_SOURCES.md)).
+- **NHTSA complaints** are structured owner reports. They are de-duplicated by complaint number (`odiNumber`), and counts are not divided by sales volume, so a best-seller collects more. They are inputs to the research, not a score (see [DATA_SOURCES.md](DATA_SOURCES.md)).
+
 - **Severity beats volume.** One verified transmission failure pattern matters more than many cosmetic complaints.
-- **Fixes count.** A problem fixed by a recall, a revised part, or a later model year is scored for the years and
-  configurations it actually affects.
+
+- **Fixes count.** A problem fixed by a recall, a revised part, or a later model year is scored for the years and configurations it actually affects.
 - **Conflicts are recorded,** not averaged away.
 
 ## Confidence (proposed)
@@ -71,8 +65,7 @@ Each source used is classified. Only some kinds add weight.
 
 ## Proposed rubrics (for the owner's review)
 
-These bands are a starting point to react to. Concrete thresholds such as repair-cost tiers are **left for the owner
-to set**; nothing here is final.
+These bands are a starting point to react to. Concrete thresholds such as repair-cost tiers are **left for the owner to set**; nothing here is final.
 
 ### Reliability (proposal)
 
@@ -85,8 +78,7 @@ to set**; nothing here is final.
 | 20-39 | widely reported major failures (engine, transmission, electrical) with expensive repairs |
 | 1-19 | systemic, expensive, or safety-relevant failures across the configuration |
 
-Factors the owner may want to weigh: severity, how often it occurs, repair cost (tiers to be set by the owner),
-affected scope (all versions vs one engine or year), whether a fix exists, and age and mileage when failures start.
+Factors the owner may want to weigh: severity, how often it occurs, repair cost (tiers to be set by the owner), affected scope (all versions vs one engine or year), whether a fix exists, and age and mileage when failures start.
 
 ### Aftermarket support (proposal)
 
@@ -99,8 +91,7 @@ affected scope (all versions vs one engine or year), whether a fix exists, and a
 | 20-39 | few aftermarket parts; replacement parts sometimes hard to find |
 | 1-19 | virtually no aftermarket; even replacement parts are scarce |
 
-Factors: breadth by category (performance, cosmetic, functional), number of independent manufacturers, replacement
-parts availability, community size and activity, documentation, tuning support.
+Factors: breadth by category (performance, cosmetic, functional), number of independent manufacturers, replacement parts availability, community size and activity, documentation, tuning support.
 
 ## Assessment record
 
@@ -112,8 +103,7 @@ Every assessment keeps (see the schema proposal for Stage 5 PR 2):
 - confidence
 - research summary, in our own words, including conflicts and limits
 - sources: link, title, kind of source, evidence kind (table above), date accessed, our one-line finding
-- status: draft -> proposed -> approved, or rejected; an approved assessment is superseded, not edited, when the
-  evidence changes
+- status: draft -> proposed -> approved, or rejected; an approved assessment is superseded, not edited, when the evidence changes
 - rubric (methodology) version, review date, and who prepared it (e.g. "AI-assisted research", "owner")
 
 Only an **approved** assessment's final score reaches the catalogue. A car with no approved assessment has **no
@@ -124,9 +114,7 @@ data in `cars.csv` keeps its placeholder scores; it is test data, not the catalo
 ## Using sources
 
 - Use an official API where one exists, under its terms (NHTSA's open-data APIs are used this way).
-- Read and follow a site's terms of use and `robots.txt` before any automated access. Forums, Reddit, retailers, and
-  manufacturers each have their own terms, and some forbid automated collection or require an approved API key.
-  Until a site's terms have been checked and allow it, research there is done by reading pages, not by scraping.
+- Read and follow a site's terms of use and `robots.txt` before any automated access. Forums, Reddit, retailers, and manufacturers each have their own terms, and some forbid automated collection or require an approved API key. Until a site's terms have been checked and allow it, research there is done by reading pages, not by scraping.
 - Store our own summaries and links, never copied posts or articles.
 - Store no personal data about posters (no usernames, no partial VINs).
 
