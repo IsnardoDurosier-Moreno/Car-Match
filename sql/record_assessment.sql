@@ -12,6 +12,13 @@
 --   * Areas must belong to the dimension (see research_areas in V3). An area NOT_ASSESSED has no conclusion;
 --     every other status needs one. Never invent findings to complete an area.
 --   * Nothing is ever deleted; a source used by submitted research can't be edited (add a new one instead).
+--   * Submitting runs the validation (V4) and lists every problem at once; check first with
+--       SELECT * FROM assessment_problems(:assessment_id);
+--     It needs: covered configurations that match the scope; no UNKNOWN facet; for reliability, a SPECIFIED engine
+--     and transmission (the code preferred; without one, a justification of why the type identifies the variant,
+--     or why the evidence applies across several variants); every research area of the dimension; the six
+--     confidence factors; the overall label with its reasoning; enough DIRECT supporting evidence for each
+--     SUPPORTED or LIMITED area and covered configuration (see CURATION.md).
 
 \set ON_ERROR_STOP on
 BEGIN;
@@ -31,14 +38,14 @@ VALUES ('<RELIABILITY or AFTERMARKET>',
         <justification if ANY, else NULL>,
         '<SPECIFIED, ANY or UNKNOWN>',
         <'MANUAL', 'AUTOMATIC', 'CVT' or 'DCT' if SPECIFIED, else NULL>,
-        <maker's transmission code, or NULL>,
-        <justification if ANY, else NULL>,
+        <maker's transmission code (preferred), or NULL>,
+        <justification if ANY, or (reliability) if SPECIFIED without a code; else NULL>,
         '<SPECIFIED, ANY or UNKNOWN>',
         <'FWD', 'RWD', 'AWD' or 'FOUR_WD' if SPECIFIED, else NULL>,
         <justification if ANY, else NULL>,
         <proposed score 1-100, or NULL>,
-        <'LOW', 'MEDIUM' or 'HIGH', or NULL>,
-        '<why that confidence, in our own words>',
+        <'LOW', 'MEDIUM' or 'HIGH': assigned by hand, never calculated>,
+        '<why that confidence, in our own words (required with the label)>',
         '<research summary in our own words, including conflicts and limits>',
         '<rubric version, e.g. reliability-v1>')
 RETURNING id \gset assessment_
@@ -56,6 +63,10 @@ VALUES (:assessment_id, '<same dimension>', '<area>',
         <'POSITIVE', 'NEGATIVE', 'MIXED' or 'INCONCLUSIVE'; NULL only if NOT_ASSESSED>,
         '<what this area found, or why it was not assessed>')
 RETURNING id \gset area_
+
+-- Every other area of the dimension, even if not researched (no findings are invented to complete one), e.g.:
+-- INSERT INTO research_areas (assessment_id, dimension, area, status, summary) VALUES
+--     (:assessment_id, 'RELIABILITY', 'LONG_TERM_OWNERSHIP', 'NOT_ASSESSED', '<why not assessed>');
 
 -- A finding in that area, in our own words (never copied text).
 INSERT INTO findings (research_area_id, statement)

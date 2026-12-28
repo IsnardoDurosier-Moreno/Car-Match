@@ -130,12 +130,18 @@ class CatalogueLoaderTest {
     @Test
     void reloadingNeverOverwritesPublishedScores() throws Exception {
         loader.load(cars(CIVIC));
-        execute(db, "UPDATE car_specs SET reliability_score = 88, aftermarket_support = 70");
+        AssessmentFixtures.giveTestEngine(db);
+        AssessmentPublisher publisher = new AssessmentPublisher(db);
+        int reliability = AssessmentFixtures.approved(db, "RELIABILITY", 88, "t-civic-sport-2024");
+        int aftermarket = AssessmentFixtures.approved(db, "AFTERMARKET", 70, "t-civic-sport-2024");
+        publisher.publish(reliability, "test owner");
+        publisher.publish(aftermarket, "test owner");
 
         loader.load(cars(CIVIC.replace(",158,", ",160,")));
 
-        assertEquals("88/70/160", query(db,
-                "SELECT reliability_score || '/' || aftermarket_support || '/' || horsepower FROM car_specs"));
+        assertEquals("88/70/160/" + reliability + "/" + aftermarket, query(db,
+                "SELECT reliability_score || '/' || aftermarket_support || '/' || horsepower || '/' "
+                        + "|| reliability_assessment_id || '/' || aftermarket_assessment_id FROM car_specs"));
         assertEquals(List.of(), loader.unassessedIds());
     }
 

@@ -68,7 +68,9 @@ Options: `--skip-nhtsa` loads the curated file only; `--refresh` ignores saved N
 Reliability and aftermarket scores come only from approved, human-reviewed assessments ([CURATION.md](CURATION.md)). Record one with a copy of [sql/record_assessment.sql](sql/record_assessment.sql), then publish it:
 
 ```bash
-mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.PublishAssessmentMain -Dexec.args="<assessment id> '<owner name>'"
+mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.PublishAssessmentMain -Dexec.args="publish <assessment id> '<owner name>'"
+mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.PublishAssessmentMain -Dexec.args="withdraw <assessment id> '<owner name>' '<reason>'"
+mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.PublishAssessmentMain -Dexec.args="check"
 ```
 
 The demo fixtures live in one place, `src/main/resources/db/cars.csv`: the in-memory repository reads it, and `recreate-demo` (or `load_seed.sql` in psql) loads it into `car_dealership_demo`. `SeedConsistencyTest` checks both give the same cars.

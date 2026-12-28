@@ -213,6 +213,8 @@ it into a `Car` (see the JDBC walkthrough below). Practice queries on this schem
 
 `configurations` holds `nhtsa_recalls_model`, `nhtsa_complaints_model`, `curation_sources`, `curated_as_of` (on
 `trims` before V2); `car_specs` gained `towing_capacity_lbs`, and its two scores became nullable (`CHECK 1-100`).
+Since V4, `car_specs` also keeps `reliability_assessment_id` and `aftermarket_assessment_id`: the APPROVED assessment
+each published score came from.
 
 ### Assessment records (V3)
 
@@ -234,8 +236,32 @@ The rules for human-reviewed records live in PostgreSQL itself (triggers and fun
 - **Revision by copy.** `revise_assessment(id)` copies a RETURNED assessment's whole tree into a new DRAFT
   (`revision_of`, `revision` + 1), sharing its sources. The original stays as it was; each is revised once.
 - **Catalogue kind.** Assessments are refused outside a REAL or TEST catalogue.
-- **Limits.** A superuser can disable triggers; the guards stop mistakes, not a determined administrator. Content
-  validation (complete areas, evidence rules, scope against configurations) and publishing as SQL functions are PR 3b.
+- **Limits.** A superuser can disable triggers; the guards stop mistakes, not a determined administrator.
+
+### Validation and publishing (V4)
+
+`V4__assessment_publishing.sql` adds the rules of CURATION.md that need the whole record, and publishing as SQL
+functions; Java (`AssessmentPublisher`, `PublishAssessmentMain`) only names the owner and calls them.
+
+- **Validation.** `assessment_problems(id)` returns every problem at once: no coverage; an UNKNOWN facet; reliability
+  without a SPECIFIED engine and transmission; a transmission type without a code and without a justification (or
+  several variants without one); a covered configuration outside the scope (a NULL engine or code never matches);
+  missing research areas or confidence factors; no confidence label; DIRECT evidence about an uncovered
+  configuration; a SUPPORTED or LIMITED area without enough DIRECT supporting evidence for every configuration; a
+  POSITIVE conclusion from searches only. An AFTER UPDATE trigger runs it when an assessment becomes PROPOSED or
+  APPROVED (after the row changes, so it sees the owner's label) and undoes the statement if anything is found.
+- **Published scores.** A trigger on `car_specs` refuses a score that doesn't match its assessment (APPROVED, same
+  dimension, same final score, covering the configuration) and a score with no assessment, except while the fixture
+  loader runs in a DEMO or TEST catalogue (`allow_fixture_scores()`, transaction-local). An assessment can't become
+  SUPERSEDED or WITHDRAWN while a score points at it.
+- **`publish_assessment(id)`** (OWNER): re-validates, refuses a partial overlap with an earlier approved assessment,
+  copies score and id, supersedes what it fully covers. **`withdraw_assessment(id, reason)`** (OWNER): clears the scores,
+  then WITHDRAWN. Each is one transaction, so a half-published assessment can't exist.
+- **`published_score_problems()`**: the consistency check (stale or mismatched scores, scores without an assessment
+  outside the demo, approved assessments not published); `PublishAssessmentMain check` prints it and exits 1 if it
+  finds anything.
+- **Overall confidence** stays a hand-assigned LOW / MEDIUM / HIGH with written reasoning (a CHECK); changing it on
+  approval needs a note.
 
 ### Import flow (ETL)
 
@@ -246,7 +272,7 @@ NHTSA API ──NhtsaClient──► Ok(count) ──NhtsaImporter──► nhts
                       └──► Failed(reason): nothing stored ───────────────────────────────────────┘
               (successful raw responses saved under data/raw/nhtsa, git-ignored)
 
-sql/record_assessment.sql ──► DRAFT ─submit─► PROPOSED ──sql/decide_assessment.sql──► APPROVED ──PublishAssessmentMain──► car_specs scores
+sql/record_assessment.sql ──► DRAFT ─submit─► PROPOSED ──sql/decide_assessment.sql──► APPROVED ──PublishAssessmentMain publish──► car_specs scores + assessment ids
 ```
 
 - **Extract:** `NhtsaClient` accepts only HTTP 200 with a readable results list whose stated count matches the

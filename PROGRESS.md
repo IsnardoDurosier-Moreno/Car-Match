@@ -95,10 +95,10 @@ Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; 
   migrations (no `baseline` command); app and commands validate, never migrate on their own
 - [x] 14. PR 2, catalogue configurations: `engines` and `configurations` (V2, data-preserving); separate REAL, DEMO,
   and TEST databases with `catalogue_info` guards
-- [ ] 15. PR 3, assessment records and publishing (V3, V4): scope, research areas, findings, evidence links,
+- [x] 15. PR 3, assessment records and publishing (V3, V4): scope, research areas, findings, evidence links,
   confidence factors, events, immutability and validation in PostgreSQL, A+ publishing, consistency check
-  (split in two: PR 3a = V3 records, lifecycle, events, immutability; PR 3b = V4 validation, publishing, consistency
-  check, CURATION.md rewrite)
+  (split in two: PR 3a = V3 records, lifecycle, events, immutability (merged, #20); PR 3b = V4 validation,
+  publishing, consistency check, CURATION.md rewrite)
 
 ## Decisions
 
@@ -140,6 +140,8 @@ Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; 
 | 2026-12-28 | **Catalogue kinds in practice:** the kind is set once by `DatabaseMain init` (a migration can't know it) and the rule is a SQL function (`require_catalogue_kind`) that every writer calls first, in its own transaction. Names must fit: TEST only on `_test`, REAL never on `_test` or the demo name, DEMO never on `car_dealership` (DEMO is allowed on `_test` so tests can run `recreate-demo`). `recreate-demo` drops only a DEMO catalogue or a database without tables. `DB_URL` still overrides every default. |
 | 2026-12-28 | **PR 3 split (owner-approved):** PR 3a = V3 (records, lifecycle, events, frozen content, revision by copy); PR 3b = V4 (validation, publish / supersede / withdraw as SQL functions, scores carrying their assessment ID, consistency check, CURATION.md rewrite). |
 | 2026-12-28 | **PR 3a decisions (owner):** aftermarket research areas are all 8 CURATION.md categories; evidence links carry a required `basis`, REPORTED (the source states it) or SEARCHED (the result of a deliberate search; a search with no hits is never positive evidence); actors are recorded as role (OWNER or RESEARCHER) plus name, and only OWNER approves, rejects, returns, supersedes or withdraws. No login exists, so the actor is a recorded claim, not proof. Still open for 3b: keep or drop the overall LOW / MEDIUM / HIGH label; whether reliability always needs a `transmission_code`. |
+| 2026-12-28 | **PR 3b decisions (owner):** (1) the overall LOW / MEDIUM / HIGH confidence label is **kept**, assigned by hand alongside the six factors, always with written reasoning, never calculated by a formula. (2) Transmission codes are **preferred, not universally required**: a type without a code only when it sufficiently identifies the relevant variant, with a written justification; genuinely unknown = UNKNOWN; NULL or missing is never ANY; several transmission variants need a justification of why the evidence applies across them; reliability evidence is never applied across materially different transmission configurations without supporting evidence. (3) The owner's CURATION.md line-wrap edits are preserved (committed unchanged before the rewrite). (4) PR 3b authorized; the eight aftermarket areas stay, with no weights; no real scores; rubrics not finalized. |
+| 2026-12-28 | **V4 implementation choices (for the owner's review):** an owner who changes the confidence label on approval must write why (the approval note); a POSITIVE conclusion needs, per covered configuration, counting evidence with basis REPORTED (searches alone are an absence of reported problems); per-configuration DIRECT evidence is how "not applied across variants without supporting evidence" is enforced; a score without an assessment is allowed only while the fixture loader runs in DEMO or TEST (`allow_fixture_scores`); the consistency check also lists approved assessments not yet published; withdrawal needs a reason; publishing re-validates against the current catalogue. Not enforced (no rule exists): that at least one area is assessed. |
 | 2026-12-28 | **V3 implementation choices:** old assessment rows are refused, not converted (none existed); `assessment_configurations` stays as the explicit coverage list, which the scope describes and PR 3b checks; the actor is passed with transaction-local settings (`assessment_act_as`); sources are shared rows, frozen once submitted research uses them; each RETURNED assessment can be revised once; nothing is ever deleted (an abandoned draft stays a DRAFT). |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
@@ -642,3 +644,37 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
   44 cars. The demo prints the same 201 lines on PostgreSQL as in memory.
 - Not changed: CURATION.md (rewritten in PR 3b; it still mentions `assessment_sources`).
 - `mvn clean test`: **330 tests, 0 failures, 0 errors, 0 skipped** (307 before).
+
+### 2026-12-28 (assessment design PR 3b, branch `stage-5-assessment-publishing`: item 15, second half)
+- Owner decisions: overall confidence label kept (by hand, with reasoning, no formula); transmission codes preferred,
+  not universally required (see the decisions table); CURATION.md edits preserved; PR 3b authorized.
+- CURATION.md: the owner's uncommitted line-wrap edits (whitespace only; every word identical, checked) were
+  committed unchanged first (`ea4ad79`), with a patch and a copy in `backups/`. The rewrite keeps 71 of the 97
+  non-blank lines word for word (principles, research questions, weighing evidence, the confidence guide table, both
+  proposed rubrics, using sources) in the owner's one-line style; the status line, the confidence heading, "Assessment
+  record" and "Intended architecture" were rewritten; scope, research areas, evidence links, confidence, lifecycle and
+  publishing sections were added. Rubrics unchanged and still proposals.
+- `V4__assessment_publishing.sql`: refuses to run over real-catalogue scores without assessment ids or confidence
+  labels without reasoning (none existed); `assessment_problems(id)` (validation, all problems at once), run by a
+  trigger on submission and approval; `car_specs.reliability_assessment_id` / `aftermarket_assessment_id` and a
+  trigger keeping every score consistent with its APPROVED assessment (fixture scores only through
+  `allow_fixture_scores()` in DEMO or TEST); `publish_assessment`, `withdraw_assessment` (OWNER only, one transaction
+  each); no SUPERSEDED or WITHDRAWN while a score points at the assessment; confidence reasoning CHECK and a note
+  when the owner changes the label on approval; `published_score_problems()` (consistency check).
+- Java: `AssessmentPublisher` calls the SQL functions (publish, withdraw, problems, checkPublishedScores) and turns
+  refusals into `IllegalStateException`s; `PublishAssessmentMain publish | withdraw | check`; `DemoCatalogue.loadFixtures`
+  runs in one transaction; `seed_cars.sql` allows the fixture scores. Templates updated (`record_assessment.sql`,
+  `decide_assessment.sql`) and run end to end on fixture data (record, submit, approve, publish in psql).
+- Tests: new `AssessmentValidationTest` (18) and `PublishingUpgradeTest` (3); `AssessmentPublisherTest` rewritten
+  (14: publishing, superseding with the original still readable, withdrawal, direct writes refused, fixture scores,
+  consistency check, demo); `AssessmentRecordsTest`, `CatalogueLoaderTest`, `CatalogueKindTest`, migration counts
+  adapted.
+- Mutation checks (35, each reverted): 34 caught. "Fixtures loaded without a transaction" was not: the driver sends
+  `seed_cars.sql` as one statement, which PostgreSQL runs as one implicit transaction, so the claim that the explicit
+  transaction is required was wrong. It stays (all-or-nothing across staging and normalizing); the comments were
+  corrected.
+- Local databases: backed up (`backups/car_dealership{,_demo}-2026-12-28-before-v4.dump`, each restored and compared:
+  same counts and score totals, at V3, which is the rollback), then migrated to V4: `car_dealership` REAL, empty;
+  `car_dealership_demo` DEMO, 44 cars, score total 6364 unchanged; check consistent. `recreate-demo` with the new
+  loader gives the same cars; the demo prints the same 201 lines on PostgreSQL as in memory.
+- `mvn clean test`: **356 tests, 0 failures, 0 errors, 0 skipped** (330 before).

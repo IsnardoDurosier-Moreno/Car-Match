@@ -36,10 +36,31 @@ public final class DemoCatalogue {
     }
 
     /**
-     * Loads the fixtures into a migrated DEMO or TEST database, in the caller's transaction if one is open.
+     * Loads the fixtures into a migrated DEMO or TEST database, in the caller's transaction if one is open, otherwise
+     * in a transaction of its own, so a failure in any step leaves nothing half-loaded. {@code seed_cars.sql} allows the
+     * made-up fixture scores only until its transaction ends ({@code allow_fixture_scores}, V4); the script is sent as
+     * one statement, which PostgreSQL runs as one implicit transaction anyway, and the explicit transaction here keeps
+     * that true without depending on the driver.
      * psql's {@code \copy} isn't available over JDBC, so the CSV goes through the driver's COPY API.
      */
     public static void loadFixtures(Connection conn) throws SQLException {
+        if (!conn.getAutoCommit()) {
+            loadFixturesInTransaction(conn);
+            return;
+        }
+        conn.setAutoCommit(false);
+        try {
+            loadFixturesInTransaction(conn);
+            conn.commit();
+        } catch (SQLException | RuntimeException e) {
+            conn.rollback();
+            throw e;
+        } finally {
+            conn.setAutoCommit(true);
+        }
+    }
+
+    private static void loadFixturesInTransaction(Connection conn) throws SQLException {
         execute(conn, "db/seed_staging.sql");
         try (Reader csv = new InputStreamReader(resource("db/cars.csv"), StandardCharsets.UTF_8)) {
             new CopyManager(conn.unwrap(BaseConnection.class))
