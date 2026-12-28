@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ScoringWeightsTest {
 
@@ -78,11 +80,19 @@ class ScoringWeightsTest {
     }
 
     @Test
-    void allZeroRatingsFallBackToDefaults() {
-        ScoringWeights weights = ScoringWeights.from(onlyRated(Map.of()));
+    void allZeroRatingsAreRefusedNotReplacedByDefaults() {
+        // Used to fall back to the default ratings, overriding the user's explicit zeros.
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> ScoringWeights.from(onlyRated(Map.of())));
+        assertTrue(e.getMessage().contains("rated 0"));
+    }
 
-        assertEquals(0.20, weights.get(Criterion.BUDGET), DELTA);
-        assertEquals(0.25, weights.get(Criterion.USE_CASE), DELTA);
+    @Test
+    void explicitZerosAreKeptWhileOneCriterionCounts() {
+        ScoringWeights weights = ScoringWeights.from(onlyRated(Map.of(Criterion.RELIABILITY, 10)));
+
+        assertEquals(1.0, weights.get(Criterion.RELIABILITY), DELTA);
+        assertEquals(0.0, weights.get(Criterion.BUDGET), DELTA, "an explicit 0 never becomes the default 8");
     }
 
     @Test
@@ -107,16 +117,13 @@ class ScoringWeightsTest {
     }
 
     @Test
-    void ratingsOnlyOnNotApplicableCriteriaFallBackToDefaults() {
-        // User cares only about drivetrain, but drivetrain isn't applicable:
-        // nothing applicable is rated, so defaults are used over the applicable criteria.
+    void ratingsOnlyOnNotApplicableCriteriaAreRefusedNotReplacedByDefaults() {
+        // The user cares only about drivetrain, which isn't applicable, and rated everything else 0.
+        // This used to fall back to the defaults, overriding the explicit zeros (UserPreferences rejects it first).
         Set<Criterion> applicable = EnumSet.allOf(Criterion.class);
         applicable.remove(Criterion.DRIVETRAIN_TRANSMISSION);
 
-        ScoringWeights weights = ScoringWeights.from(
-                onlyRated(Map.of(Criterion.DRIVETRAIN_TRANSMISSION, 10)), applicable);
-
-        assertEquals(0.0, weights.get(Criterion.DRIVETRAIN_TRANSMISSION), DELTA);
-        assertEquals(8 / 36.0, weights.get(Criterion.BUDGET), DELTA);
+        assertThrows(IllegalArgumentException.class, () -> ScoringWeights.from(
+                onlyRated(Map.of(Criterion.DRIVETRAIN_TRANSMISSION, 10)), applicable));
     }
 }

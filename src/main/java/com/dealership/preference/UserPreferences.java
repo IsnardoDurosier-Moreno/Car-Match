@@ -182,6 +182,43 @@ public class UserPreferences {
         return importance;
     }
 
+    /**
+     * The criteria that can tell cars apart for this user, so they are scored and weighted:
+     * <ul>
+     *   <li>DRIVETRAIN_TRANSMISSION: only with a preferred drivetrain or transmission
+     *       (otherwise every car would get the same score)</li>
+     *   <li>PERFORMANCE: only if the user rated it above 0 or set a preferred horsepower range
+     *       (so users who never mentioned power aren't scored on it)</li>
+     *   <li>everything else: always</li>
+     * </ul>
+     * This depends only on the preferences, never on a car, so every car is weighted the same way.
+     */
+    public Set<Criterion> applicableCriteria() {
+        return applicableCriteria(preferredDrivetrains, preferredTransmissions,
+                preferredMinHorsepower, preferredMaxHorsepower, importance);
+    }
+
+    private static Set<Criterion> applicableCriteria(Set<Drivetrain> preferredDrivetrains,
+                                                     Set<Transmission> preferredTransmissions,
+                                                     Integer preferredMinHorsepower,
+                                                     Integer preferredMaxHorsepower,
+                                                     Map<Criterion, Integer> importance) {
+        Set<Criterion> applicable = java.util.EnumSet.allOf(Criterion.class);
+
+        boolean hasDrivetrainOrTransmissionPref = (preferredDrivetrains != null && !preferredDrivetrains.isEmpty())
+                || (preferredTransmissions != null && !preferredTransmissions.isEmpty());
+        if (!hasDrivetrainOrTransmissionPref) {
+            applicable.remove(Criterion.DRIVETRAIN_TRANSMISSION);
+        }
+
+        boolean hasHorsepowerPref = preferredMinHorsepower != null || preferredMaxHorsepower != null;
+        boolean ratedPerformance = importance.getOrDefault(Criterion.PERFORMANCE, 0) > 0;
+        if (!hasHorsepowerPref && !ratedPerformance) {
+            applicable.remove(Criterion.PERFORMANCE);
+        }
+        return applicable;
+    }
+
     public static Builder builder() {
         return new Builder();
     }
@@ -371,7 +408,28 @@ public class UserPreferences {
 
             invalidRatings.forEach((criterion, rating) ->
                     v.add(new Violation("importance." + criterion, "must be 0-10, was " + rating)));
+            checkSomethingCounts(v);
             return v;
+        }
+
+        /**
+         * A user who explicitly rated every criterion that could count as 0 has said nothing matters, so no match
+         * can be calculated. That is reported instead of quietly replacing the zeros with default ratings: an
+         * explicit 0 is never overridden. (Unrated criteria use the defaults, so they always count.)
+         */
+        private void checkSomethingCounts(List<Violation> v) {
+            if (!invalidRatings.isEmpty()) {
+                return;     // already reported; the ratings are incomplete
+            }
+            Set<Criterion> applicable = applicableCriteria(preferredDrivetrains, preferredTransmissions,
+                    preferredMinHorsepower, preferredMaxHorsepower, importance);
+            boolean allExplicitlyZero = applicable.stream()
+                    .allMatch(criterion -> Integer.valueOf(0).equals(importance.get(criterion)));
+            if (allExplicitlyZero) {
+                v.add(new Violation("importance",
+                        "at least one criterion that counts must be rated above 0 (every one was rated 0: "
+                                + applicable + ")"));
+            }
         }
 
         private void checkBudgetMin(List<Violation> v, String field, BigDecimal min, boolean maxValid) {

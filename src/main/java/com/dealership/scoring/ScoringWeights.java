@@ -21,7 +21,11 @@ import java.util.Set;
  * <p>
  * Criteria the user did not rate use {@link #DEFAULT_IMPORTANCE}. Those defaults are the
  * original fixed weights x 40, so a user who rates nothing gets the original weighting.
- * If every applicable rating is 0 there is nothing to divide by, so the defaults are used instead.
+ * An explicit rating of 0 is never replaced by a default. If every applicable rating is 0 there is nothing to
+ * divide by; {@code UserPreferences.build()} rejects such preferences, and this class refuses them too.
+ * <p>
+ * Weights depend only on the user, never on a car: a car missing a human-reviewed score keeps the same weights
+ * as every other car (see {@code CriterionScore.Assessment}).
  */
 public final class ScoringWeights {
 
@@ -53,7 +57,9 @@ public final class ScoringWeights {
 
     /**
      * Weights for a user's ratings over the applicable criteria only; the rest get weight 0.
-     * Unrated criteria fall back to the defaults.
+     * Unrated criteria fall back to the defaults; explicit ratings (including 0) are kept.
+     *
+     * @throws IllegalArgumentException if every applicable criterion is rated 0
      */
     public static ScoringWeights from(Map<Criterion, Integer> userImportance, Set<Criterion> applicable) {
         Map<Criterion, Integer> ratings = new EnumMap<>(DEFAULT_IMPORTANCE);
@@ -61,13 +67,13 @@ public final class ScoringWeights {
 
         int total = sumOver(ratings, applicable);
         if (total == 0) {
-            ratings = new EnumMap<>(DEFAULT_IMPORTANCE);
-            total = sumOver(ratings, applicable);
+            throw new IllegalArgumentException(
+                    "Every applicable criterion is rated 0, so nothing can be weighted: " + applicable);
         }
 
         Map<Criterion, Double> weights = new EnumMap<>(Criterion.class);
         for (Criterion criterion : Criterion.values()) {
-            boolean counts = applicable.contains(criterion) && total > 0;
+            boolean counts = applicable.contains(criterion);
             weights.put(criterion, counts ? ratings.get(criterion) / (double) total : 0.0);
         }
         return new ScoringWeights(weights);

@@ -235,8 +235,10 @@ class RecommendationScorerTest {
 
     @Test
     void drivetrainIsApplicableOnlyWithAPreference() {
-        UserPreferences none = allRatedZero().build();
-        UserPreferences preferred = allRatedZero().preferredDrivetrains(Set.of(Drivetrain.AWD)).build();
+        // BUDGET rated so something counts (every criterion rated 0 is rejected by UserPreferences).
+        UserPreferences none = allRatedZero().importance(Criterion.BUDGET, 5).build();
+        UserPreferences preferred = allRatedZero().importance(Criterion.BUDGET, 5)
+                .preferredDrivetrains(Set.of(Drivetrain.AWD)).build();
 
         assertFalse(scorer.applicableCriteria(none).contains(Criterion.DRIVETRAIN_TRANSMISSION));
         assertTrue(scorer.applicableCriteria(preferred).contains(Criterion.DRIVETRAIN_TRANSMISSION));
@@ -249,7 +251,7 @@ class RecommendationScorerTest {
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING);
 
         UserPreferences unrated = base.build();
-        UserPreferences ratedZero = allRatedZero().build();
+        UserPreferences ratedZero = allRatedZero().importance(Criterion.BUDGET, 5).build();
         UserPreferences rated = allRatedZero().importance(Criterion.PERFORMANCE, 3).build();
         UserPreferences withRange = UserPreferences.builder()
                 .budgetMax(BigDecimal.valueOf(30000))

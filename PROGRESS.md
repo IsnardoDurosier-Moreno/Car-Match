@@ -3,7 +3,7 @@
 ## Current status
 
 - **Stage:** 5 (Vehicle data import), in progress. Stages 0-4 complete.
-- **Branch:** `stage-5-importer` (PR 2, built on the draft PR 1 branch `stage-5-data-sources`)
+- **Branch:** `stage-5-scoring-coverage` (assessment design, PR 1 of 4: recommendation scoring)
 
 ## Stage progress
 
@@ -16,7 +16,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 2 | SQL and database design | **100%** (10 of 10) |
 | 3 | JDBC | **100%** (8 of 8) |
 | 4 | Backend architecture | **100%** (9 of 9) |
-| 5 | Vehicle data import (ETL) | **64%** (7 of 11) |
+| 5 | Vehicle data import (ETL) | **53%** (8 of 15) |
 | 6 | REST API (Spring Boot) | 0% |
 | 7 | Users and saved data | 0% |
 | 8 | Frontend | 0% |
@@ -88,6 +88,16 @@ for approval first), PR 3 = items 8-10.
 - [ ] 10. Docs: ARCHITECTURE (ETL flow), README (running an import), PROGRESS
 - [ ] 11. Curation methodology and rubrics approved by the owner (`CURATION.md`, drafted as proposals)
 
+Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; each PR authorized separately):
+- [x] 12. PR 1, recommendation scoring: fixed weights for every car; demonstrated match, potential match, and
+  coverage; unassessed criteria never strengths, drawbacks, or a score of 0; explicit all-zero ratings rejected
+- [ ] 13. PR 2a, Flyway: `V1__stage5_baseline.sql` = today's `schema.sql` moved unchanged; databases rebuilt from
+  migrations (no `baseline` command); app and commands validate, never migrate on their own
+- [ ] 14. PR 2, catalogue configurations: `engines` and `configurations` (V2, data-preserving); separate REAL, DEMO,
+  and TEST databases with `catalogue_info` guards
+- [ ] 15. PR 3, assessment records and publishing (V3, V4): scope, research areas, findings, evidence links,
+  confidence factors, events, immutability and validation in PostgreSQL, A+ publishing, consistency check
+
 ## Decisions
 
 | Date | Decision |
@@ -114,6 +124,15 @@ for approval first), PR 3 = items 8-10.
 | 2026-12-27 | **Two NHTSA names per car** (`nhtsa_recalls_model`, `nhtsa_complaints_model`) instead of the one `nhtsa_model` in the approved schema: the recall endpoint accepts `CIVIC` and rejects `CIVIC SEDAN` for 2024, the complaint endpoint the reverse. `nhtsa_counts` gains a `kind` column (RECALLS or COMPLAINTS). |
 | 2026-12-27 | **Published scores are copies.** `AssessmentPublisher` copies an approved assessment's final score into `car_specs` for its trims in one transaction; the app keeps reading one column. A NULL score means not assessed: the criterion is left out of that car's match. |
 | 2026-12-27 | **EPA data stays unverified** while fueleconomy.gov returns 503: no EPA columns, mappings, MPGe handling, or licence assumptions until read on the site. |
+| 2026-12-28 | **Missing assessments (D1, D5):** every car is scored with the user's weights; an unassessed criterion adds no demonstrated points (missing information, never a score of 0), so it can never raise a rank. Shown as demonstrated match, potential match (best case, not a prediction), and coverage; the potential match only below 100% coverage. Ranking uses the demonstrated match. Explicit all-zero ratings are rejected; unrated criteria keep their defaults; an explicit 0 is never replaced. |
+| 2026-12-28 | **Catalogue model (D2):** trims, powertrain configurations, and shared engines are separate. Engine identity is `(builder, engine_code)`; an unknown engine is NULL, never a guess or a shared placeholder. Transmission stays a type plus an optional `transmission_code` (no entity yet). |
+| 2026-12-28 | **Assessment scope (D3) and evidence (D4):** every assessment has a year range and a scope status per facet (SPECIFIED, ANY with written justification, UNKNOWN); UNKNOWN is never approved and never behaves like ANY. Reliability needs a SPECIFIED engine and transmission (a transmission type alone is not enough when variants differ materially); drivetrain may be ANY with justification; aftermarket may use ANY with justification. Evidence links tie a finding, a source, and a configuration (DIRECT or RELATED); SUPPORTED needs verified technical or repeated independent DIRECT evidence per configuration, LIMITED also accepts isolated reports; speculation and duplicates never count; related evidence never authorizes publication. Absence of negative findings is never positive evidence. |
+| 2026-12-28 | **Research areas:** reliability = recurring problems; severity and repair cost; affected scope and fixes; long-term ownership (high-mileage experience, repair frequency, durability over time, recurring maintenance, age-related weaknesses). Aftermarket = the 7 categories, one overall score (option A). Each area has a status (SUPPORTED, LIMITED, NOT_ASSESSED, INCONCLUSIVE) and a conclusion (POSITIVE, NEGATIVE, MIXED, INCONCLUSIVE); no findings are invented to complete an area. No weights for areas or categories. |
+| 2026-12-28 | **Confidence:** six written factors (independence, quality, recency, applicability, conflicts, gaps), each supports / limits / unknown with a note, plus reasoning; guide rules stay preliminary; no numeric thresholds. |
+| 2026-12-28 | **Lifecycle and history (D7):** DRAFT -> PROPOSED -> APPROVED / REJECTED / RETURNED; APPROVED -> SUPERSEDED / WITHDRAWN. Content is frozen on submission; a correction is a new revision copied from the returned one; every submitted version is kept. Append-only `assessment_events`, written by trigger in the same transaction, with actor and note. |
+| 2026-12-28 | **Publishing (A+):** the score is copied into `car_specs` with the ID of the immutable approved assessment; publish, supersede, and withdraw are transactional SQL functions; PostgreSQL enforces integrity, validation, and state changes; Java orchestrates. A consistency check finds stale or mismatched scores. Tests must show a replacement superseding an approved assessment while the original evidence and score stay accessible. |
+| 2026-12-28 | **Databases (D6):** real catalogue in `car_dealership` (starts empty), fixtures in `car_dealership_demo`, tests in `*_test`; fixtures and fixture assessments are refused in the real catalogue. |
+| 2026-12-28 | **Migrations brought forward from Stage 7 (M1, owner-approved change to the ROADMAP order):** Flyway is introduced immediately before PR 2, so human-reviewed records are never protected only by backups. |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -514,3 +533,24 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
 - `mvn clean test`: **258 tests, 0 failures, 0 errors, 0 skipped**.
 - Still open: item 1 (fueleconomy.gov unverified), item 8 (MPGe, needs EPA data), item 10 (final docs), item 11
   (owner approves rubrics; no scores are entered before that).
+
+### 2026-12-28 (assessment design PR 1, branch `stage-5-scoring-coverage`: item 12)
+- Reviewed CURATION.md with the owner over several rounds; the decisions above were approved, and the work split
+  into PRs 1, 2a, 2, and 3, each authorized separately. Only PR 1 is authorized so far.
+- Found while reviewing: the scorer re-weighted each car around a missing score (an unassessed car could outrank an
+  assessed one: owner's example, B 90% vs A 87.5%), and `ScoringWeights` replaced explicit all-zero ratings with the
+  defaults.
+- `UserPreferences.applicableCriteria()` (moved from the scorer) and a validation rule for explicit all-zero ratings.
+- `CriterionScore` records ASSESSED / PARTLY_ASSESSED / NOT_ASSESSED with demonstrated and potential sub-scores;
+  `subScore()` refuses to return a number when not assessed. `ScoreBreakdown` adds `potential()`, `coverage()`,
+  `isComplete()`. `UseCaseScorer.Bounds` for PROJECT and SHOW_CAR with unassessed aftermarket support.
+- The explainer never makes an unassessed criterion a strength or drawback; notes give the demonstrated and
+  potential match and coverage (below 100% only) and the rating of each missing criterion. `Main` prints them.
+- Tests: rewritten `UnassessedScoresTest` (13), `UserPreferencesTest` +5, `ScoringWeightsTest` (fallback tests
+  replaced). No existing exact value changed; the demo output on the fixture data is identical to `master`.
+- Mutation checks (each reverted, each caught): re-weighting around a missing score; restoring the default fallback;
+  dropping the all-zero validation; letting unassessed criteria be strengths or drawbacks; a best case that ignores
+  the missing score; showing the potential match at 100% coverage.
+- `mvn clean test`: **271 tests, 0 failures, 0 errors, 0 skipped**.
+- Not changed: CURATION.md (rewritten in PR 3); it still says an unassessed criterion is "left out of that car's
+  match", which this PR makes out of date.

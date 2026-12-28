@@ -11,32 +11,81 @@ import java.util.Set;
 
 public class UseCaseScorer {
 
+    /**
+     * A use-case score that may be only partly known. Every component is known for most cars, so
+     * {@code demonstrated == potential}. When a component comes from a human-reviewed score that does not exist yet
+     * (aftermarket support in PROJECT and SHOW_CAR), that component demonstrates nothing and could be up to 100:
+     * {@code demonstrated} counts only the known components, {@code potential} counts the missing one at 100. The
+     * missing component is never given a value of its own.
+     */
+    public record Bounds(double demonstrated, double potential) {
+
+        public boolean isComplete() {
+            return demonstrated == potential;
+        }
+    }
+
+    /**
+     * The use-case score when every component is known.
+     *
+     * @throws IllegalStateException if a component is not assessed (use {@link #bounds} instead)
+     */
     public double score(Car car, VehicleUseCase useCase) {
+        return known(bounds(car, useCase), useCase);
+    }
+
+    /** The demonstrated and potential score for one use case. */
+    public Bounds bounds(Car car, VehicleUseCase useCase) {
         return switch (useCase) {
-            case DAILY_DRIVING -> scoreDailyDriving(car);
+            case DAILY_DRIVING -> exact(scoreDailyDriving(car));
             case PROJECT -> scoreProject(car);
-            case RACE -> scoreRace(car);
-            case TRACK -> scoreTrack(car);
+            case RACE -> exact(scoreRace(car));
+            case TRACK -> exact(scoreTrack(car));
             case SHOW_CAR -> scoreShowCar(car);
-            case TOWING -> scoreTowing(car);
-            case STORAGE -> scoreStorage(car);
-            case HAULING -> scoreHauling(car);
+            case TOWING -> exact(scoreTowing(car));
+            case STORAGE -> exact(scoreStorage(car));
+            case HAULING -> exact(scoreHauling(car));
         };
     }
 
+    /**
+     * The use-case score over the primary and secondary use cases when every component is known.
+     *
+     * @throws IllegalStateException if a component is not assessed (use {@link #boundsForAllUseCases} instead)
+     */
     public double scoreForAllUseCases(Car car, VehicleUseCase primary, Set<VehicleUseCase> secondary) {
+        return known(boundsForAllUseCases(car, primary, secondary), primary);
+    }
+
+    /** Primary counts 1, each secondary 0.5; the same weighting applies to the demonstrated and potential score. */
+    public Bounds boundsForAllUseCases(Car car, VehicleUseCase primary, Set<VehicleUseCase> secondary) {
         double totalWeight = 1.0;
-        double weightedSum = score(car, primary);
+        Bounds first = bounds(car, primary);
+        double demonstrated = first.demonstrated();
+        double potential = first.potential();
 
         if (secondary != null && !secondary.isEmpty()) {
             double secondaryWeight = 0.5;
             totalWeight += secondary.size() * secondaryWeight;
             for (VehicleUseCase useCase : secondary) {
-                weightedSum += score(car, useCase) * secondaryWeight;
+                Bounds next = bounds(car, useCase);
+                demonstrated += next.demonstrated() * secondaryWeight;
+                potential += next.potential() * secondaryWeight;
             }
         }
 
-        return weightedSum / totalWeight;
+        return new Bounds(demonstrated / totalWeight, potential / totalWeight);
+    }
+
+    private static double known(Bounds bounds, VehicleUseCase useCase) {
+        if (!bounds.isComplete()) {
+            throw new IllegalStateException(useCase + " score is only partly assessed; use bounds()");
+        }
+        return bounds.demonstrated();
+    }
+
+    private static Bounds exact(double score) {
+        return new Bounds(score, score);
     }
 
     // Reliability is not part of any use-case score: it is its own Criterion (RELIABILITY),
@@ -50,15 +99,14 @@ public class UseCaseScorer {
         return average(mpg, bodyStyle);
     }
 
-    // Aftermarket support may not be assessed yet (null). The use-case score then averages only the parts it has,
-    // instead of inventing a value for the missing one.
+    // Aftermarket support may not be assessed yet (null). Then it demonstrates nothing and could be up to 100;
+    // see averageWithUnassessed. No value is invented for it.
 
-    private double scoreProject(Car car) {
+    private Bounds scoreProject(Car car) {
         double rwdBonus = car.getDrivetrain() == Drivetrain.RWD ? 85 : 50;
         double bodyStyle = bodyStyleScore(car.getBodyStyle(),
                 EnumSet.of(BodyStyle.COUPE, BodyStyle.CONVERTIBLE, BodyStyle.HATCHBACK), 75);
-        Integer aftermarket = car.getAftermarketSupport();
-        return aftermarket == null ? average(rwdBonus, bodyStyle) : average(aftermarket, rwdBonus, bodyStyle);
+        return averageWithUnassessed(car.getAftermarketSupport(), rwdBonus, bodyStyle);
     }
 
     private double scoreRace(Car car) {
@@ -78,12 +126,28 @@ public class UseCaseScorer {
         return average(hp, handling, transmission);
     }
 
-    private double scoreShowCar(Car car) {
+    private Bounds scoreShowCar(Car car) {
         double bodyStyle = bodyStyleScore(car.getBodyStyle(),
                 EnumSet.of(BodyStyle.COUPE, BodyStyle.CONVERTIBLE), 85);
         double uniqueness = car.isDiscontinuedMake() ? 75 : 55;
-        Integer aftermarket = car.getAftermarketSupport();
-        return aftermarket == null ? average(bodyStyle, uniqueness) : average(aftermarket, bodyStyle, uniqueness);
+        return averageWithUnassessed(car.getAftermarketSupport(), bodyStyle, uniqueness);
+    }
+
+    /**
+     * Average of the known components plus one human-reviewed component that may be missing. Each component counts
+     * equally either way. If it is missing, the demonstrated score counts only the known components (the missing one
+     * adds no demonstrated points) and the potential score counts the missing one at 100.
+     */
+    private Bounds averageWithUnassessed(Integer reviewed, double... known) {
+        int parts = known.length + 1;
+        double knownSum = 0;
+        for (double value : known) {
+            knownSum += value;
+        }
+        if (reviewed != null) {
+            return exact((knownSum + reviewed) / parts);
+        }
+        return new Bounds(knownSum / parts, (knownSum + 100) / parts);
     }
 
     private double scoreTowing(Car car) {

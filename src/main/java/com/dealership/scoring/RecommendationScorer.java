@@ -9,7 +9,6 @@ import com.dealership.usecase.UseCaseScorer;
 import java.math.BigDecimal;
 import java.time.Year;
 import java.util.EnumMap;
-import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -35,87 +34,63 @@ public class RecommendationScorer {
     }
 
     /**
-     * Weighted sum of the per-criterion sub-scores (each 0-100). Weights come from the
+     * The demonstrated match: weighted sum of the per-criterion sub-scores (each 0-100). Weights come from the
      * user's importance ratings (see ScoringWeights), so the result is also 0-100.
-     * Only applicable criteria are scored and weighted (see {@link #applicableCriteria}).
+     * Only applicable criteria are scored and weighted (see {@link #applicableCriteria}); a criterion the car has not
+     * been assessed on keeps its weight and adds no demonstrated points (see {@link ScoreBreakdown}).
      */
     public double score(Car car, UserPreferences prefs) {
         return scoreWithBreakdown(car, prefs).total();
     }
 
     /**
-     * The same calculation as {@link #score}, but keeps each applicable criterion's
-     * sub-score, weight, and contribution instead of only the total.
+     * The same calculation as {@link #score}, but keeps each applicable criterion's sub-score (or, when it is not
+     * assessed, its demonstrated and potential range), weight, and contribution instead of only the total.
+     * <p>
+     * The weights depend only on the user, so every car is weighted the same way. A car missing a human-reviewed
+     * score is not re-weighted around the gap: that would assume the missing score equals the car's other scores,
+     * which could rank it above a car with a known, good score.
      */
     public ScoreBreakdown scoreWithBreakdown(Car car, UserPreferences prefs) {
         Set<Criterion> applicable = applicableCriteria(prefs);
-        applicable.removeAll(unassessedCriteria(car));
         ScoringWeights weights = ScoringWeights.from(prefs.getImportance(), applicable);
 
         Map<Criterion, CriterionScore> scores = new EnumMap<>(Criterion.class);
         for (Criterion criterion : applicable) {
-            double subScore = scoreCriterion(criterion, car, prefs);
-            scores.put(criterion, new CriterionScore(criterion, subScore, weights.get(criterion)));
+            scores.put(criterion, scoreCriterion(criterion, weights.get(criterion), car, prefs));
         }
         return new ScoreBreakdown(scores);
     }
 
-    /**
-     * A criterion counts only if it can tell cars apart for this user:
-     * <ul>
-     *   <li>DRIVETRAIN_TRANSMISSION: only with a preferred drivetrain or transmission
-     *       (otherwise every car would get the same score)</li>
-     *   <li>PERFORMANCE: only if the user rated it above 0 or set a preferred horsepower range
-     *       (so users who never mentioned power aren't scored on it)</li>
-     *   <li>everything else: always</li>
-     * </ul>
-     */
+    /** See {@link UserPreferences#applicableCriteria()}. */
     Set<Criterion> applicableCriteria(UserPreferences prefs) {
-        Set<Criterion> applicable = EnumSet.allOf(Criterion.class);
-
-        boolean hasDrivetrainOrTransmissionPref = !prefs.getPreferredDrivetrains().isEmpty()
-                || !prefs.getPreferredTransmissions().isEmpty();
-        if (!hasDrivetrainOrTransmissionPref) {
-            applicable.remove(Criterion.DRIVETRAIN_TRANSMISSION);
-        }
-
-        boolean hasHorsepowerPref = prefs.getPreferredMinHorsepower() != null
-                || prefs.getPreferredMaxHorsepower() != null;
-        boolean ratedPerformance = prefs.getImportance().getOrDefault(Criterion.PERFORMANCE, 0) > 0;
-        if (!hasHorsepowerPref && !ratedPerformance) {
-            applicable.remove(Criterion.PERFORMANCE);
-        }
-
-        return applicable;
+        return prefs.applicableCriteria();
     }
 
-    /**
-     * Criteria this car can't be scored on because its human-reviewed score doesn't exist yet. They are left out
-     * for this car only, and the remaining weights are rescaled, the same as any criterion that can't tell cars
-     * apart. No placeholder value is ever used instead (see CURATION.md).
-     */
-    static Set<Criterion> unassessedCriteria(Car car) {
-        Set<Criterion> missing = EnumSet.noneOf(Criterion.class);
-        if (car.getReliabilityScore() == null) {
-            missing.add(Criterion.RELIABILITY);
-        }
-        if (car.getAftermarketSupport() == null) {
-            missing.add(Criterion.AFTERMARKET);
-        }
-        return missing;
-    }
-
-    private double scoreCriterion(Criterion criterion, Car car, UserPreferences prefs) {
+    private CriterionScore scoreCriterion(Criterion criterion, double weight, Car car, UserPreferences prefs) {
         return switch (criterion) {
-            case BUDGET -> scoreBudgetFit(car, prefs);
-            case FUEL_ECONOMY -> scoreFuelEconomy(car, prefs);
-            case PERFORMANCE -> scorePerformance(car, prefs);
-            case DRIVETRAIN_TRANSMISSION -> scoreDrivetrainTransmission(car, prefs);
-            case USE_CASE -> useCaseScorer.scoreForAllUseCases(
-                    car, prefs.getPrimaryUseCase(), prefs.getSecondaryUseCases());
-            case RELIABILITY -> car.getReliabilityScore();
-            case AFTERMARKET -> scoreAftermarket(car, prefs);
+            case BUDGET -> new CriterionScore(criterion, scoreBudgetFit(car, prefs), weight);
+            case FUEL_ECONOMY -> new CriterionScore(criterion, scoreFuelEconomy(car, prefs), weight);
+            case PERFORMANCE -> new CriterionScore(criterion, scorePerformance(car, prefs), weight);
+            case DRIVETRAIN_TRANSMISSION ->
+                    new CriterionScore(criterion, scoreDrivetrainTransmission(car, prefs), weight);
+            case USE_CASE -> scoreUseCase(car, prefs, weight);
+            case RELIABILITY -> car.getReliabilityScore() == null
+                    ? CriterionScore.notAssessed(criterion, weight)
+                    : new CriterionScore(criterion, car.getReliabilityScore(), weight);
+            case AFTERMARKET -> car.getAftermarketSupport() == null
+                    ? CriterionScore.notAssessed(criterion, weight)
+                    : new CriterionScore(criterion, scoreAftermarket(car, prefs), weight);
         };
+    }
+
+    private CriterionScore scoreUseCase(Car car, UserPreferences prefs, double weight) {
+        UseCaseScorer.Bounds bounds = useCaseScorer.boundsForAllUseCases(
+                car, prefs.getPrimaryUseCase(), prefs.getSecondaryUseCases());
+        if (bounds.isComplete()) {
+            return new CriterionScore(Criterion.USE_CASE, bounds.demonstrated(), weight);
+        }
+        return CriterionScore.partlyAssessed(Criterion.USE_CASE, weight, bounds.demonstrated(), bounds.potential());
     }
 
     /**
