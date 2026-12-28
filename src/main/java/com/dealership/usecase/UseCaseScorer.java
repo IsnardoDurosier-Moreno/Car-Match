@@ -50,12 +50,15 @@ public class UseCaseScorer {
         return average(mpg, bodyStyle);
     }
 
+    // Aftermarket support may not be assessed yet (null). The use-case score then averages only the parts it has,
+    // instead of inventing a value for the missing one.
+
     private double scoreProject(Car car) {
-        double aftermarket = car.getAftermarketSupport();
         double rwdBonus = car.getDrivetrain() == Drivetrain.RWD ? 85 : 50;
         double bodyStyle = bodyStyleScore(car.getBodyStyle(),
                 EnumSet.of(BodyStyle.COUPE, BodyStyle.CONVERTIBLE, BodyStyle.HATCHBACK), 75);
-        return average(aftermarket, rwdBonus, bodyStyle);
+        Integer aftermarket = car.getAftermarketSupport();
+        return aftermarket == null ? average(rwdBonus, bodyStyle) : average(aftermarket, rwdBonus, bodyStyle);
     }
 
     private double scoreRace(Car car) {
@@ -76,11 +79,11 @@ public class UseCaseScorer {
     }
 
     private double scoreShowCar(Car car) {
-        double aftermarket = car.getAftermarketSupport();
         double bodyStyle = bodyStyleScore(car.getBodyStyle(),
                 EnumSet.of(BodyStyle.COUPE, BodyStyle.CONVERTIBLE), 85);
         double uniqueness = car.isDiscontinuedMake() ? 75 : 55;
-        return average(aftermarket, bodyStyle, uniqueness);
+        Integer aftermarket = car.getAftermarketSupport();
+        return aftermarket == null ? average(bodyStyle, uniqueness) : average(aftermarket, bodyStyle, uniqueness);
     }
 
     private double scoreTowing(Car car) {

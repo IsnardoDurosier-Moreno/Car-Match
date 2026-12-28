@@ -24,11 +24,11 @@ public class CarRowMapper {
                 rs.getInt("horsepower"),
                 rs.getInt("mpg_city"),
                 rs.getInt("mpg_highway"),
-                rs.getInt("reliability_score"),
+                rs.getObject("reliability_score", Integer.class),   // getInt would turn NULL into 0
                 Drivetrain.valueOf(rs.getString("drivetrain")),
                 rs.getInt("engine_cylinders"),
                 Transmission.valueOf(rs.getString("transmission")),
-                rs.getInt("aftermarket_support"),
+                rs.getObject("aftermarket_support", Integer.class),   // getInt would turn NULL into 0
                 rs.getBoolean("discontinued"),
                 rs.getInt("cargo_capacity_lbs"),
                 rs.getInt("seating_capacity"));

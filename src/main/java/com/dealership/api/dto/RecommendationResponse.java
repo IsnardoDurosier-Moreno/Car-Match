@@ -66,17 +66,17 @@ public class RecommendationResponse {
         private final BigDecimal usedMarketValue;
         private final int horsepower;
         private final int mpgCombined;
-        private final int reliabilityScore;
+        private final Integer reliabilityScore;     // null in JSON: not assessed yet
         private final Drivetrain drivetrain;
         private final int engineCylinders;
         private final Transmission transmission;
-        private final int aftermarketSupport;
+        private final Integer aftermarketSupport;   // null in JSON: not assessed yet
 
         public CarDto(
                 String id, String make, String model, int year, BodyStyle bodyStyle,
                 BigDecimal msrp, BigDecimal usedMarketValue, int horsepower, int mpgCombined,
-                int reliabilityScore, Drivetrain drivetrain, int engineCylinders,
-                Transmission transmission, int aftermarketSupport) {
+                Integer reliabilityScore, Drivetrain drivetrain, int engineCylinders,
+                Transmission transmission, Integer aftermarketSupport) {
             this.id = id;
             this.make = make;
             this.model = model;
@@ -102,11 +102,11 @@ public class RecommendationResponse {
         public BigDecimal getUsedMarketValue() { return usedMarketValue; }
         public int getHorsepower() { return horsepower; }
         public int getMpgCombined() { return mpgCombined; }
-        public int getReliabilityScore() { return reliabilityScore; }
+        public Integer getReliabilityScore() { return reliabilityScore; }
         public Drivetrain getDrivetrain() { return drivetrain; }
         public int getEngineCylinders() { return engineCylinders; }
         public Transmission getTransmission() { return transmission; }
-        public int getAftermarketSupport() { return aftermarketSupport; }
+        public Integer getAftermarketSupport() { return aftermarketSupport; }
 
         public static CarDto from(Car car) {
             return new CarDto(

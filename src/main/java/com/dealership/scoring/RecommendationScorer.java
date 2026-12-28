@@ -49,6 +49,7 @@ public class RecommendationScorer {
      */
     public ScoreBreakdown scoreWithBreakdown(Car car, UserPreferences prefs) {
         Set<Criterion> applicable = applicableCriteria(prefs);
+        applicable.removeAll(unassessedCriteria(car));
         ScoringWeights weights = ScoringWeights.from(prefs.getImportance(), applicable);
 
         Map<Criterion, CriterionScore> scores = new EnumMap<>(Criterion.class);
@@ -86,6 +87,22 @@ public class RecommendationScorer {
         }
 
         return applicable;
+    }
+
+    /**
+     * Criteria this car can't be scored on because its human-reviewed score doesn't exist yet. They are left out
+     * for this car only, and the remaining weights are rescaled, the same as any criterion that can't tell cars
+     * apart. No placeholder value is ever used instead (see CURATION.md).
+     */
+    static Set<Criterion> unassessedCriteria(Car car) {
+        Set<Criterion> missing = EnumSet.noneOf(Criterion.class);
+        if (car.getReliabilityScore() == null) {
+            missing.add(Criterion.RELIABILITY);
+        }
+        if (car.getAftermarketSupport() == null) {
+            missing.add(Criterion.AFTERMARKET);
+        }
+        return missing;
     }
 
     private double scoreCriterion(Criterion criterion, Car car, UserPreferences prefs) {

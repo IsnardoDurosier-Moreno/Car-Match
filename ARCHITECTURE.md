@@ -32,8 +32,10 @@ The full scoring method (formulas, constants, worked examples, limitations) is i
 | `repository` | `CarRepository` interface; `InMemoryCarRepository`, `JdbcCarRepository`, `CarRowMapper`, `ExcludedMakesCarRepository` (policy decorator), `CarSeedData` (reads `cars.csv`) | No |
 | `config` | `DatabaseConfig` (plain Java), `AppConfig` (Spring wiring) | `AppConfig` only |
 | `api` | REST controller, DTOs, exception handler | Yes |
+| `etl` | Stage 5 importer: `NhtsaClient`, `CuratedCatalogueReader`, `CatalogueLoader`, `NhtsaImporter`, `ImportReport`, `AssessmentPublisher`; commands `ImportMain`, `PublishAssessmentMain` | No |
 
-Entry points: `Main` (console demo, no Spring) and `CarDealershipApplication` (Spring Boot).
+Entry points: `Main` (console demo, no Spring), `CarDealershipApplication` (Spring Boot), and the import commands
+`ImportMain` and `PublishAssessmentMain` (run by hand, never during a user request).
 
 ## Design decisions
 
@@ -76,6 +78,13 @@ Entry points: `Main` (console demo, no Spring) and `CarDealershipApplication` (S
 13. **Business rules are validated in the core, not only at the edge.** `UserPreferences.build()` checks every rule
     and throws one `InvalidPreferencesException` listing all problems, so `Main`, the API, and future saved profiles
     all get the same rules. The API's request object only checks shape (present, right type). See "Validation rules".
+14. **Reliability and aftermarket scores are published copies of approved assessments.** `car_specs` holds the one
+    score the app reads; `assessments` holds the evidence and history. `AssessmentPublisher` copies an approved
+    assessment's final score into `car_specs` for the trims it covers, in one transaction, and marks the older
+    approved assessment it replaces as superseded. The app, the scorer, and the SQL filter keep reading one column.
+15. **A missing score is NULL, and NULL means "not assessed".** `Car` holds `Integer` scores; `CarRowMapper` reads
+    them with `getObject(..., Integer.class)` (`getInt` would turn NULL into 0). The scorer leaves an unassessed
+    criterion out of that car's match and rescales the rest; the explanation says it is not assessed yet.
 
 ## Database (PostgreSQL)
 
@@ -159,6 +168,37 @@ cars.csv ──\copy──► car_seed (TEMP, flat) ──INSERT…SELECT DISTIN
 Reading back is the reverse: `JdbcCarRepository` joins the six tables into one row per trim, and `CarRowMapper` turns
 it into a `Car` (see the JDBC walkthrough below). Practice queries on this schema, each checked by `JoinPracticeTest`, are in
 [sql/join_practice.sql](sql/join_practice.sql).
+
+### Stage 5 tables
+
+| Table | One row is | Notes |
+|---|---|---|
+| `nhtsa_counts` | one count of recalls or complaints for a make, NHTSA model name, and year | written only from an HTTP 200 response; a failed request leaves the old row (or none) |
+| `assessments` | one human-reviewed reliability or aftermarket assessment of a configuration | status DRAFT, PROPOSED, APPROVED, REJECTED, SUPERSEDED; a CHECK requires final score, confidence and review date when APPROVED |
+| `assessment_trims` | one trim an assessment covers | many-to-many: one assessment can cover several trims |
+| `assessment_sources` | one source behind an assessment | link, title, kind, evidence kind, date accessed, our one-line finding |
+
+`trims` gained `nhtsa_recalls_model`, `nhtsa_complaints_model`, `curation_sources`, `curated_as_of`; `car_specs`
+gained `towing_capacity_lbs`, and its two scores became nullable (`CHECK 1-100`).
+
+### Import flow (ETL)
+
+```
+data/curated/cars.csv ──CuratedCatalogueReader──► valid rows ──CatalogueLoader (one transaction, upserts)──► catalogue tables
+                                             └──► rejected rows, with every problem ──────────────┐
+NHTSA API ──NhtsaClient──► Ok(count) ──NhtsaImporter──► nhtsa_counts                            ├──► ImportReport
+                      └──► Failed(reason): nothing stored ───────────────────────────────────────┘
+              (successful raw responses saved under data/raw/nhtsa, git-ignored)
+
+sql/record_assessment.sql ──► assessments (+ trims, sources) ──PublishAssessmentMain──► car_specs scores
+```
+
+- **Extract:** `NhtsaClient` accepts only HTTP 200 with a readable results list whose stated count matches the
+  records. Anything else (4xx, 5xx, timeout, bad JSON, partial response) is a `Failed` with a reason. Tests use saved
+  responses in `src/test/resources/nhtsa/` through a fake transport, so they never touch the network.
+- **Transform:** `CuratedCatalogueReader` checks the header, then every row, and reports all of a row's problems.
+- **Load:** `CatalogueLoader` upserts parents first in one transaction and never touches the two scores. Importing
+  the same file twice changes nothing.
 
 **Schema changes:** `IF NOT EXISTS` skips existing tables, so new constraints don't reach an existing database;
 rebuild with `reset.sql` + `schema.sql` + `load_seed.sql`. That is fine while the database holds only reloadable
@@ -271,5 +311,6 @@ not counted twice. A null criterion passed to `importance()` is a programming er
 
 ## Open questions
 
-- How should electric vehicles' MPGe be compared with gasoline MPG? (Issue #12)
+- How should electric vehicles' MPGe be compared with gasoline MPG? (Issue #12; Stage 5 item 8, waits for EPA data)
+- Where vehicle data comes from, and the trim-to-EPA-row mapping: see [DATA_SOURCES.md](DATA_SOURCES.md).
 - ~~Should hard filters move into SQL `WHERE` clauses for scalability?~~ Done in Stage 3 (`findMatching`).

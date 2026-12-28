@@ -79,16 +79,16 @@ public class Main {
                     car.getMsrp(), 
                     car.getUsedMarketValue());
 
-            System.out.printf("    HP: %d | MPG: %d | Reliability: %d/100%n",
-                    car.getHorsepower(), 
-                    car.getMpgCombined(), 
-                    car.getReliabilityScore());
+            System.out.printf("    HP: %d | MPG: %d | Reliability: %s%n",
+                    car.getHorsepower(),
+                    car.getMpgCombined(),
+                    scoreText(car.getReliabilityScore()));
                     
-            System.out.printf("    Drivetrain: %s | %d-cyl | %s | Aftermarket: %d/100%n",
+            System.out.printf("    Drivetrain: %s | %d-cyl | %s | Aftermarket: %s%n",
                     car.getDrivetrain(),
                     car.getEngineCylinders(),
                     car.getTransmission(),
-                    car.getAftermarketSupport());
+                    scoreText(car.getAftermarketSupport()));
 
             System.out.println("    Score breakdown (sub-score x weight = points):");
             for (CriterionScore score : rec.getBreakdown().criteria()) {
@@ -105,7 +105,15 @@ public class Main {
             for (String drawback : rec.getExplanation().drawbacks()) {
                 System.out.println("    - " + drawback);
             }
+            for (String note : rec.getExplanation().notes()) {
+                System.out.println("    * " + note);
+            }
             System.out.println();
         }
+    }
+
+    /** "88/100", or "not assessed" for a human-reviewed score that doesn't exist yet. */
+    private static String scoreText(Integer score) {
+        return score == null ? "not assessed" : score + "/100";
     }
 }

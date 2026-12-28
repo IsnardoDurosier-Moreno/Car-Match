@@ -68,7 +68,19 @@ public class RecommendationExplainer {
                 .map(score -> describe(score, car, prefs, false))
                 .toList();
 
-        return new Explanation(strengths, drawbacks);
+        return new Explanation(strengths, drawbacks, notes(car));
+    }
+
+    /** Human-reviewed scores that don't exist yet; the match was calculated without them. */
+    static List<String> notes(Car car) {
+        List<String> notes = new java.util.ArrayList<>();
+        if (car.getReliabilityScore() == null) {
+            notes.add("Reliability not yet assessed; this match does not include it");
+        }
+        if (car.getAftermarketSupport() == null) {
+            notes.add("Aftermarket support not yet assessed; this match does not include it");
+        }
+        return notes;
     }
 
     /** Points the car missed on this criterion: (100 - sub-score) x weight. */
