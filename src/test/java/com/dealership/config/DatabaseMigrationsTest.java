@@ -46,6 +46,8 @@ class DatabaseMigrationsTest {
         assertEquals("1", history[0].getVersion().toString());
         assertEquals("stage5 baseline", history[0].getDescription());
         assertEquals(MigrationState.SUCCESS, history[0].getState());
+        assertEquals("2 catalogue configurations", history[1].getVersion() + " " + history[1].getDescription());
+        assertEquals(MigrationState.SUCCESS, history[1].getState());
         assertTrue(migrations.problems().isEmpty(), migrations.problems().toString());
     }
 
@@ -62,7 +64,7 @@ class DatabaseMigrationsTest {
 
         IllegalStateException e = assertThrows(IllegalStateException.class, migrations::requireUpToDate);
         assertTrue(e.getMessage().contains("it is empty; run DatabaseMain migrate"), e.getMessage());
-        assertEquals(1, migrations.migrate());
+        assertEquals(2, migrations.migrate(), "V1 and V2");
         migrations.requireUpToDate();
     }
 
@@ -86,7 +88,7 @@ class DatabaseMigrationsTest {
                 DatabaseMigrations.LOCATION, "classpath:db/migration-behind-test");
 
         IllegalStateException e = assertThrows(IllegalStateException.class, newerCode::requireUpToDate);
-        assertTrue(e.getMessage().contains("1 migration(s) not applied yet, starting at version 2"), e.getMessage());
+        assertTrue(e.getMessage().contains("1 migration(s) not applied yet, starting at version 900"), e.getMessage());
         assertFalse(tableExists(db, "test_only_pending"), "checking never migrates");
     }
 

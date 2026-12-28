@@ -3,7 +3,7 @@
 ## Current status
 
 - **Stage:** 5 (Vehicle data import), in progress. Stages 0-4 complete.
-- **Branch:** `stage-5-flyway-baseline` (assessment design, PR 2a of 4: Flyway baseline)
+- **Branch:** `stage-5-catalogue-configurations` (assessment design PR 2: catalogue configurations, separate databases)
 
 ## Stage progress
 
@@ -16,7 +16,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 2 | SQL and database design | **100%** (10 of 10) |
 | 3 | JDBC | **100%** (8 of 8) |
 | 4 | Backend architecture | **100%** (9 of 9) |
-| 5 | Vehicle data import (ETL) | **60%** (9 of 15) |
+| 5 | Vehicle data import (ETL) | **67%** (10 of 15) |
 | 6 | REST API (Spring Boot) | 0% |
 | 7 | Users and saved data | 0% |
 | 8 | Frontend | 0% |
@@ -93,7 +93,7 @@ Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; 
   coverage; unassessed criteria never strengths, drawbacks, or a score of 0; explicit all-zero ratings rejected
 - [x] 13. PR 2a, Flyway: `V1__stage5_baseline.sql` = today's `schema.sql` moved unchanged; databases rebuilt from
   migrations (no `baseline` command); app and commands validate, never migrate on their own
-- [ ] 14. PR 2, catalogue configurations: `engines` and `configurations` (V2, data-preserving); separate REAL, DEMO,
+- [x] 14. PR 2, catalogue configurations: `engines` and `configurations` (V2, data-preserving); separate REAL, DEMO,
   and TEST databases with `catalogue_info` guards
 - [ ] 15. PR 3, assessment records and publishing (V3, V4): scope, research areas, findings, evidence links,
   confidence factors, events, immutability and validation in PostgreSQL, A+ publishing, consistency check
@@ -134,6 +134,8 @@ Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; 
 | 2026-12-28 | **Databases (D6):** real catalogue in `car_dealership` (starts empty), fixtures in `car_dealership_demo`, tests in `*_test`; fixtures and fixture assessments are refused in the real catalogue. |
 | 2026-12-28 | **Migrations brought forward from Stage 7 (M1, owner-approved change to the ROADMAP order):** Flyway is introduced immediately before PR 2, so human-reviewed records are never protected only by backups. |
 | 2026-12-28 | **Flyway 10.22.0**, set explicitly in `pom.xml` with `flyway-database-postgresql`: the Spring Boot 3.2.5 BOM's Flyway 9.22.3 ran on PostgreSQL 16 but warned that 16 is untested (supported up to 15). `reset.sql` removed; a local rebuild is drop, create, migrate, reload. |
+| 2026-12-28 | **PR 2 details (owner-approved with the plan):** assessment links move to `assessment_configurations` (each `assessment_trims` row to its trim's single configuration; PR 3 replaces it); one trim can't list the same powertrain twice, and unknown engines or transmission codes count as equal (`UNIQUE NULLS NOT DISTINCT`); engine aliases are stored but edited in SQL only; `public_id` lives only on `configurations`. A `Car` is now a configuration, not a trim (supersedes the trim-level wording of 2026-12-26 and 2026-12-27). `engine_cylinders` stays in `car_specs`. |
+| 2026-12-28 | **Catalogue kinds in practice:** the kind is set once by `DatabaseMain init` (a migration can't know it) and the rule is a SQL function (`require_catalogue_kind`) that every writer calls first, in its own transaction. Names must fit: TEST only on `_test`, REAL never on `_test` or the demo name, DEMO never on `car_dealership` (DEMO is allowed on `_test` so tests can run `recreate-demo`). `recreate-demo` drops only a DEMO catalogue or a database without tables. `DB_URL` still overrides every default. |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -576,3 +578,35 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
   clean, the app skipping its schema check, the test helper dropping any database name, ignoring pending
   migrations, ignoring an edited migration.
 - `mvn clean test`: **280 tests, 0 failures, 0 errors, 0 skipped**.
+
+### 2026-12-28 (assessment design PR 2, branch `stage-5-catalogue-configurations`: item 14)
+- Plan approved by the owner, with four details: assessment links become `assessment_configurations`, the powertrain
+  key is `UNIQUE NULLS NOT DISTINCT`, engine aliases are SQL-only, `public_id` moves to `configurations`.
+- `V2__catalogue_configurations.sql`, one transaction, data-preserving: `engines`, `configurations` (each trim copied
+  to one configuration: same public id, transmission and drivetrain, engine NULL), `car_specs` and `pricing` re-keyed
+  by configuration, assessment links moved, `trims` reduced to the window-sticker fields, `catalogue_info` with its
+  permanence triggers and `require_catalogue_kind`. Refuses to run if a trim lacks specs or pricing.
+- Java: `CatalogueInfo` (read, init with name rules, require), `DemoCatalogue` (fixture loading moved here from the
+  test helper; `recreate`), `DatabaseMain init`, `recreate-demo` and `--demo`, `DatabaseConfig` defaults (real for
+  the commands, demo for `Main` and Spring). `JdbcCarRepository`, `CatalogueLoader`, `AssessmentPublisher`,
+  `seed_cars.sql`, `join_practice.sql` and `record_assessment.sql` read and write configurations, and each writer checks
+  the kind first. The curated file gained optional `engine_builder`, `engine_code`, `transmission_code` (still
+  header-only); rows may share a trim when their powertrains differ.
+- Tests: new `CatalogueUpgradeTest` (4: V1 with the 44 fixtures, loaded by a frozen copy of the V1 loader, then V2;
+  every stored value, every `Car` field against `cars.csv`, assessment links, refusal on an incomplete trim) and
+  `CatalogueKindTest` (11); `SchemaTest`, `CatalogueLoaderTest`, `CuratedCatalogueReaderTest`, `AssessmentPublisherTest`
+  extended. The test-only pending migration was renamed V2 -> V900 so it can't collide with real versions.
+- Mutation checks (each reverted, each caught): V2 not copying the NHTSA names, not moving assessment links, skipping
+  the incomplete-trim check; unknown engines counted as distinct; `catalogue_info` updatable; fixtures allowed in REAL;
+  loader or publisher allowed on DEMO; `recreate-demo` dropping any database; each of the three name rules and the
+  name check itself; the app starting without a kind; the reader allowing duplicate configurations; the repository
+  joining specs from the wrong configuration. The first run missed the TEST-name rule (no test can create a non-`_test`
+  database); it was moved into `CatalogueInfo.fitsName` and tested directly.
+- Local databases: `car_dealership` turned out to be empty (no tables, no Flyway history; recreated at 02:45, after
+  the PR 2a backup at 02:36 and before this work). The PR 2a backup holds only the 44 fixtures (no NHTSA counts, no
+  assessments), so nothing irreplaceable was lost. Backed up the empty database
+  (`backups/car_dealership-2026-12-28-before-v2.dump`, restore checked), then: `car_dealership` migrated to V2 and
+  marked REAL (empty); `car_dealership_demo` built by `recreate-demo` (44 cars). Every value of every demo car equals
+  the PR 2a backup, compared column by column. Guards checked on the real databases: `load_seed.sql` refused on
+  `car_dealership`; `ImportMain` refused on the demo. The demo on PostgreSQL prints the same output as in memory.
+- `mvn clean test`: **307 tests, 0 failures, 0 errors, 0 skipped** (280 before).

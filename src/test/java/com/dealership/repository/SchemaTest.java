@@ -37,8 +37,11 @@ class SchemaTest {
     private static final String CHECK_VIOLATION = "23514";
     private static final String NOT_NULL_VIOLATION = "23502";
 
+    private static final String FOREIGN_KEY_VIOLATION = "23503";
+    private static final String RAISED = "P0001";               // RAISE EXCEPTION in a PL/pgSQL function
+
     private static final List<String> TABLES = List.of(
-            "makes", "models", "model_years", "trims", "car_specs", "pricing");
+            "makes", "models", "model_years", "trims", "engines", "configurations", "car_specs", "pricing");
 
     private Connection conn;
 
@@ -77,29 +80,19 @@ class SchemaTest {
         assertRejected(UNIQUE_VIOLATION, insertTrimSql("Sport", "SEDAN"));
     }
 
-    // ---- Stage 3: stable public ids ----
+    // ---- Stage 3: stable public ids (on configurations since V2) ----
 
     @Test
-    void duplicatePublicIdIsRejected() {
-        // A new trim name, but reusing the Civic Sport's public id "c001".
-        assertRejected(UNIQUE_VIOLATION, """
-                INSERT INTO trims (model_year_id, public_id, trim_name, body_style)
-                SELECT my.id, 'c001', 'Another Trim', 'SEDAN'
-                FROM model_years my
-                JOIN models m ON my.model_id = m.id
-                WHERE m.name = 'Civic' AND my.year = 2024
-                """);
+    void duplicatePublicIdIsRejected() throws SQLException {
+        // A new trim, but reusing the Civic Sport's public id "c001".
+        execute(insertTrimSql("Another Trim", "SEDAN"));
+        assertRejected(UNIQUE_VIOLATION, insertConfigurationSql("Another Trim", "c001", "NULL", "FWD", "CVT"));
     }
 
     @Test
-    void publicIdIsRequired() {
-        assertRejected(NOT_NULL_VIOLATION, """
-                INSERT INTO trims (model_year_id, trim_name, body_style)
-                SELECT my.id, 'No Id', 'SEDAN'
-                FROM model_years my
-                JOIN models m ON my.model_id = m.id
-                WHERE m.name = 'Civic' AND my.year = 2024
-                """);
+    void publicIdIsRequired() throws SQLException {
+        execute(insertTrimSql("No Id", "SEDAN"));
+        assertRejected(NOT_NULL_VIOLATION, insertConfigurationSql("No Id", null, "NULL", "FWD", "CVT"));
     }
 
     // ---- Item 4: enum CHECKs match the Java enums ----
@@ -115,24 +108,64 @@ class SchemaTest {
 
     @Test
     void everyDrivetrainIsAcceptedAndATypoIsRejected() throws SQLException {
+        execute(insertTrimSql("Drive", "SEDAN"));
         for (Drivetrain drivetrain : Drivetrain.values()) {
-            String trim = "Drive-" + drivetrain;
-            execute(insertTrimSql(trim, "SEDAN"));
-            execute(insertSpecsSql(trim, drivetrain.name(), "CVT"));
+            execute(insertConfigurationSql("Drive", "test-drive-" + drivetrain, "NULL", drivetrain.name(), "CVT"));
         }
-        execute(insertTrimSql("Drive-Typo", "SEDAN"));
-        assertRejected(CHECK_VIOLATION, insertSpecsSql("Drive-Typo", "4WD", "CVT"));
+        assertRejected(CHECK_VIOLATION, insertConfigurationSql("Drive", "test-drive-typo", "NULL", "4WD", "CVT"));
     }
 
     @Test
     void everyTransmissionIsAcceptedAndATypoIsRejected() throws SQLException {
+        execute(insertTrimSql("Trans", "SEDAN"));
         for (Transmission transmission : Transmission.values()) {
-            String trim = "Trans-" + transmission;
-            execute(insertTrimSql(trim, "SEDAN"));
-            execute(insertSpecsSql(trim, "FWD", transmission.name()));
+            execute(insertConfigurationSql("Trans", "test-trans-" + transmission, "NULL", "FWD",
+                    transmission.name()));
         }
-        execute(insertTrimSql("Trans-Typo", "SEDAN"));
-        assertRejected(CHECK_VIOLATION, insertSpecsSql("Trans-Typo", "FWD", "AUTO"));
+        assertRejected(CHECK_VIOLATION, insertConfigurationSql("Trans", "test-trans-typo", "NULL", "FWD", "AUTO"));
+    }
+
+    // ---- V2: trims, engines, configurations ----
+
+    @Test
+    void oneTrimCanHaveSeveralPowertrainsButNotTheSameOneTwice() throws SQLException {
+        execute(insertTrimSql("Multi", "SEDAN"));
+        execute(insertConfigurationSql("Multi", "test-multi-cvt", "NULL", "FWD", "CVT"));
+        execute(insertConfigurationSql("Multi", "test-multi-mt", "NULL", "FWD", "MANUAL"));
+
+        // Two unknown engines with the same transmission and drivetrain can't be told apart (NULLS NOT DISTINCT).
+        assertRejected(UNIQUE_VIOLATION, insertConfigurationSql("Multi", "test-multi-cvt-2", "NULL", "FWD", "CVT"));
+
+        // A known engine makes it a different powertrain.
+        execute("INSERT INTO engines (builder, engine_code) VALUES ('Honda', 'L15B7')");
+        execute(insertConfigurationSql("Multi", "test-multi-l15", ENGINE_L15B7, "FWD", "CVT"));
+        assertRejected(UNIQUE_VIOLATION, insertConfigurationSql("Multi", "test-multi-l15-2", ENGINE_L15B7, "FWD", "CVT"));
+    }
+
+    @Test
+    void anEngineIsIdentifiedByBuilderAndCode() throws SQLException {
+        execute("INSERT INTO engines (builder, engine_code) VALUES ('Honda', 'L15B7')");
+        execute("INSERT INTO engines (builder, engine_code) VALUES ('Toyota', 'L15B7')");   // another builder's code
+
+        assertRejected(UNIQUE_VIOLATION, "INSERT INTO engines (builder, engine_code) VALUES ('Honda', 'L15B7')");
+        assertRejected(CHECK_VIOLATION, "INSERT INTO engines (builder, engine_code) VALUES ('Honda', '  ')");
+        assertRejected(NOT_NULL_VIOLATION, "INSERT INTO engines (builder) VALUES ('Honda')");
+    }
+
+    @Test
+    void specsAndPricingBelongToAConfiguration() {
+        assertRejected(FOREIGN_KEY_VIOLATION, "INSERT INTO pricing (configuration_id, msrp, used_market_value) "
+                + "VALUES (-1, 1, 1)");
+        assertRejected(NOT_NULL_VIOLATION, "INSERT INTO pricing (msrp, used_market_value) VALUES (1, 1)");
+    }
+
+    @Test
+    void theCatalogueKindIsSetOnceAndNeverChanged() {
+        // The shared test database is a TEST catalogue (TestDatabase).
+        assertRejected(UNIQUE_VIOLATION, "INSERT INTO catalogue_info (kind) VALUES ('TEST')");
+        assertRejected(RAISED, "UPDATE catalogue_info SET kind = 'REAL'");
+        assertRejected(RAISED, "DELETE FROM catalogue_info");
+        assertRejectedStatement(RAISED, "TRUNCATE catalogue_info");
     }
 
     // ---- Item 5: model-year range that doesn't expire ----
@@ -156,8 +189,8 @@ class SchemaTest {
     /** A new trim on the seeded 2024 Honda Civic. */
     private static String insertTrimSql(String trimName, String bodyStyle) {
         return """
-                INSERT INTO trims (model_year_id, public_id, trim_name, body_style)
-                SELECT my.id, 'test-%1$s', '%1$s', '%2$s'
+                INSERT INTO trims (model_year_id, trim_name, body_style)
+                SELECT my.id, '%1$s', '%2$s'
                 FROM model_years my
                 JOIN models m ON my.model_id = m.id
                 JOIN makes mk ON m.make_id = mk.id
@@ -165,18 +198,21 @@ class SchemaTest {
                 """.formatted(trimName, bodyStyle);
     }
 
-    /** Specs for a trim created by {@link #insertTrimSql}. */
-    private static String insertSpecsSql(String trimName, String drivetrain, String transmission) {
+    private static final String ENGINE_L15B7 =
+            "(SELECT id FROM engines WHERE builder = 'Honda' AND engine_code = 'L15B7')";
+
+    /** A configuration of a trim created by {@link #insertTrimSql}; a null public id leaves the column out. */
+    private static String insertConfigurationSql(String trimName, String publicId, String engineIdSql,
+                                                 String drivetrain, String transmission) {
         return """
-                INSERT INTO car_specs (trim_id, horsepower, mpg_city, mpg_highway, reliability_score,
-                                       drivetrain, engine_cylinders, transmission, aftermarket_support,
-                                       seating_capacity, cargo_capacity_lbs)
-                SELECT t.id, 158, 32, 42, 88, '%s', 4, '%s', 72, 5, 500
+                INSERT INTO configurations (trim_id, %s engine_id, drivetrain, transmission)
+                SELECT t.id, %s %s, '%s', '%s'
                 FROM trims t
                 JOIN model_years my ON t.model_year_id = my.id
                 JOIN models m ON my.model_id = m.id
                 WHERE m.name = 'Civic' AND my.year = 2024 AND t.trim_name = '%s'
-                """.formatted(drivetrain, transmission, trimName);
+                """.formatted(publicId == null ? "" : "public_id,", publicId == null ? "" : "'" + publicId + "',",
+                engineIdSql, drivetrain, transmission, trimName);
     }
 
     private static String insertCivicModelYearSql(int year) {
@@ -196,6 +232,19 @@ class SchemaTest {
             Savepoint savepoint = conn.setSavepoint();
             try {
                 execute(sql);
+            } finally {
+                conn.rollback(savepoint);
+            }
+        }, "expected SQLSTATE " + expectedSqlState + " for: " + sql);
+        assertEquals(expectedSqlState, e.getSQLState(), e.getMessage());
+    }
+
+    /** Like {@link #assertRejected}, for a statement that changes no rows when it succeeds (TRUNCATE). */
+    private void assertRejectedStatement(String expectedSqlState, String sql) {
+        SQLException e = assertThrows(SQLException.class, () -> {
+            Savepoint savepoint = conn.setSavepoint();
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute(sql);
             } finally {
                 conn.rollback(savepoint);
             }

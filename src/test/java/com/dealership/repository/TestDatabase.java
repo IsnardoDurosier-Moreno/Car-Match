@@ -1,16 +1,12 @@
 package com.dealership.repository;
 
+import com.dealership.config.CatalogueInfo;
 import com.dealership.config.DatabaseMigrations;
-import org.postgresql.copy.CopyManager;
-import org.postgresql.core.BaseConnection;
+import com.dealership.config.DemoCatalogue;
 import org.postgresql.ds.PGSimpleDataSource;
 
 import javax.sql.DataSource;
 import java.io.IOException;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -22,7 +18,7 @@ import java.sql.Statement;
  * Connection settings come from the same environment variables as the app (DB_URL, DB_USER, DB_PASSWORD,
  * with the same defaults). The database named in DB_URL is never touched: on first use this class drops
  * and recreates {@value #NAME}, builds its schema with the real migrations (the same files and the same Flyway
- * settings as {@code DatabaseMain migrate}), and loads the seed data into it. If no server is reachable,
+ * settings as {@code DatabaseMain migrate}), marks it a TEST catalogue, and loads the seed data into it. If no server is reachable,
  * {@link #skipReason()} explains why and tests should skip themselves.
  * <p>
  * Only databases whose names end in {@code _test} are ever created or dropped here.
@@ -30,8 +26,6 @@ import java.sql.Statement;
 public final class TestDatabase {
 
     static final String NAME = "car_dealership_test";
-
-    private static final Path DB_DIR = Path.of("src/main/resources/db");
 
     private static boolean initialized;
     private static String url;
@@ -64,11 +58,18 @@ public final class TestDatabase {
     }
 
     /**
-     * A separate, empty database (schema only, no seed cars), dropped and recreated on every call. For tests that
-     * commit their own transactions, such as the importer's, so they never disturb the shared seed catalogue.
-     * Call {@link #skipReason()} first.
+     * A separate, empty database (schema only, no seed cars, catalogue kind TEST), dropped and recreated on every
+     * call. For tests that commit their own transactions, such as the importer's, so they never disturb the shared
+     * seed catalogue. Call {@link #skipReason()} first.
      */
     public static DataSource freshDatabase(String name) throws SQLException {
+        DataSource fresh = migratedDatabase(name);
+        CatalogueInfo.init(fresh, CatalogueInfo.Kind.TEST);
+        return fresh;
+    }
+
+    /** Like {@link #freshDatabase} but with no catalogue kind set yet. Call {@link #skipReason()} first. */
+    public static DataSource migratedDatabase(String name) throws SQLException {
         DataSource fresh = emptyDatabase(name);
         new DatabaseMigrations(fresh).migrate();
         return fresh;
@@ -98,24 +99,34 @@ public final class TestDatabase {
         return fresh;
     }
 
-    /**
-     * Loads cars.csv the same way load_seed.sql does: staging table, COPY, normalize. The schema must already be
-     * migrated. psql's {@code \copy} isn't available over JDBC, so the CSV goes through the driver's COPY API.
-     */
-    static void loadSeed(Connection c) throws SQLException, IOException {
-        execute(c, "seed_staging.sql");
-        try (Reader csv = Files.newBufferedReader(DB_DIR.resolve("cars.csv"), StandardCharsets.UTF_8)) {
-            new CopyManager(c.unwrap(BaseConnection.class))
-                    .copyIn("COPY car_seed FROM STDIN WITH (FORMAT csv, HEADER true)", csv);
-        }
-        execute(c, "seed_cars.sql");
+    /** Loads cars.csv the same way load_seed.sql does (see DemoCatalogue). Migrated DEMO or TEST databases only. */
+    public static void loadSeed(Connection c) throws SQLException {
+        DemoCatalogue.loadFixtures(c);
     }
 
-    /** Sends a file to PostgreSQL whole; the driver handles multiple statements and comments. */
-    private static void execute(Connection c, String file) throws SQLException, IOException {
-        try (Statement stmt = c.createStatement()) {
-            stmt.execute(Files.readString(DB_DIR.resolve(file), StandardCharsets.UTF_8));
+    /** A connection to an existing {@code _test} database, without dropping it. Call {@link #skipReason()} first. */
+    public static DataSource existing(String name) {
+        if (!name.matches("[a-z_]+_test")) {
+            throw new IllegalArgumentException("Not a test database name: " + name);
         }
+        PGSimpleDataSource dataSource = new PGSimpleDataSource();
+        dataSource.setURL(urlOf(name));
+        dataSource.setUser(user);
+        dataSource.setPassword(password);
+        return dataSource;
+    }
+
+    /** The JDBC URL of another database on the test server. Call {@link #skipReason()} first. */
+    public static String urlOf(String name) {
+        return url.substring(0, url.length() - NAME.length()) + name;
+    }
+
+    public static String user() {
+        return user;
+    }
+
+    public static String password() {
+        return password;
     }
 
     private static void create() throws SQLException, IOException {
@@ -137,6 +148,7 @@ public final class TestDatabase {
         }
 
         new DatabaseMigrations(dataSource()).migrate();
+        CatalogueInfo.init(dataSource(), CatalogueInfo.Kind.TEST);
         try (Connection c = connect()) {
             loadSeed(c);
         }

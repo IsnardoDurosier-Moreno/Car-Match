@@ -16,31 +16,48 @@ A Java-based car recommendation engine that ranks vehicles against user preferen
 mvn test
 ```
 
-The database tests (`JdbcCarRepositoryTest`, `RepositoryParityTest`, `SchemaTest`, `SeedConsistencyTest`, `JoinPracticeTest`, and the `etl` loader, importer, and publisher tests) run against a local PostgreSQL server, using `DB_URL`, `DB_USER`, and `DB_PASSWORD` (same defaults as the app). They create and drop their own databases (every name ends in `_test`), build them with the real migrations, and never touch your data. Without a reachable server they are skipped, not failed. Docker is not needed.
+The database tests (`JdbcCarRepositoryTest`, `RepositoryParityTest`, `SchemaTest`, `SeedConsistencyTest`, `JoinPracticeTest`, `CatalogueUpgradeTest`, `CatalogueKindTest`, `DatabaseMigrationsTest`, and the `etl` loader, importer, and publisher tests) run against a local PostgreSQL server, using `DB_URL`, `DB_USER`, and `DB_PASSWORD` (same defaults as the app). They create and drop their own databases (every name ends in `_test`), build them with the real migrations, and never touch your data. Without a reachable server they are skipped, not failed. Docker is not needed.
+
+### Databases: real, demo, test
+
+Each kind of data has its own database, and each database records its kind once, in `catalogue_info` (see [ARCHITECTURE.md](ARCHITECTURE.md#catalogue-kinds-real-demo-test)):
+
+| Database | Kind | Holds | Used by default by |
+|---|---|---|---|
+| `car_dealership` | REAL | the real catalogue; starts empty | `ImportMain`, `PublishAssessmentMain`, `DatabaseMain` |
+| `car_dealership_demo` | DEMO | the made-up fixtures in `src/main/resources/db/cars.csv` | `Main` and the Spring app (with `REPOSITORY_TYPE=jdbc`) |
+| `*_test` | TEST | throwaway test data | the tests |
+
+`DB_URL`, when set, overrides the default for every program. Whatever the database, the writers check its kind first: the fixtures are refused in a REAL catalogue, curated imports and assessment publishing are refused in the DEMO one, and every program refuses a database whose kind is not set.
 
 ### Database schema (migrations)
 
-The schema is built and changed only by versioned migrations in `src/main/resources/db/migration` (Flyway; see [ARCHITECTURE.md](ARCHITECTURE.md#migrations-flyway)). For the database named by `DB_URL`:
+The schema is built and changed only by versioned migrations in `src/main/resources/db/migration` (Flyway; see [ARCHITECTURE.md](ARCHITECTURE.md#migrations-flyway)). `DatabaseMain` works on `car_dealership` (or `DB_URL`); add `--demo` for `car_dealership_demo`:
 
 ```bash
 mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="migrate"    # apply pending migrations
-mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="info"       # list migrations and their state
+mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="info"       # list migrations, and the catalogue kind
 mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="validate"   # check only
+mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="init REAL"  # set the kind, once (REAL, DEMO or TEST)
+mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="recreate-demo"
 ```
 
-The app and the import commands never migrate; they refuse to start until the schema is up to date.
+`recreate-demo` drops and rebuilds `car_dealership_demo` from the fixtures (create, migrate, `init DEMO`, load). It refuses to drop a database that isn't already a DEMO catalogue. The app and the import commands never migrate; they refuse to start until the schema is up to date and the kind is set.
 
-To rebuild a local database that holds only reloadable data (back it up first with `pg_dump -Fc`):
+Setting up both databases on a new machine:
 
 ```bash
-psql -U postgres -h localhost -d postgres -c "DROP DATABASE car_dealership" -c "CREATE DATABASE car_dealership"
+psql -U postgres -h localhost -d postgres -c "CREATE DATABASE car_dealership"
 mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="migrate"
-psql -U postgres -h localhost -d car_dealership -f src/main/resources/db/load_seed.sql
+mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="init REAL"
+mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="recreate-demo"
 ```
+
+Never drop `car_dealership` to rebuild it: from Stage 5 on it holds human-reviewed records. Back it up with `pg_dump -Fc` before any change.
 
 ### Importing real vehicle data (Stage 5)
 
-The real catalogue is entered by hand in `data/curated/cars.csv` (see [data/curated/README.md](data/curated/README.md)) and loaded with:
+The real catalogue is entered by hand in `data/curated/cars.csv` (see [data/curated/README.md](data/curated/README.md)) and loaded into `car_dealership` with:
 
 ```bash
 mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.ImportMain -Dexec.args="data/curated/cars.csv"
@@ -54,7 +71,7 @@ Reliability and aftermarket scores come only from approved, human-reviewed asses
 mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.PublishAssessmentMain -Dexec.args="<assessment id>"
 ```
 
-Seed data lives in one place, `src/main/resources/db/cars.csv`: the in-memory repository reads it, and `load_seed.sql` loads it into PostgreSQL. `SeedConsistencyTest` checks both give the same cars.
+The demo fixtures live in one place, `src/main/resources/db/cars.csv`: the in-memory repository reads it, and `recreate-demo` (or `load_seed.sql` in psql) loads it into `car_dealership_demo`. `SeedConsistencyTest` checks both give the same cars.
 
 Practice queries on the schema (JOINs, GROUP BY, window functions, and more) are in [sql/join_practice.sql](sql/join_practice.sql). The database design is described in [ARCHITECTURE.md](ARCHITECTURE.md#database-postgresql).
 
@@ -66,7 +83,7 @@ See also [ROADMAP.md](ROADMAP.md), [PROGRESS.md](PROGRESS.md), [ARCHITECTURE.md]
 mvn exec:java -Dexec.mainClass="com.dealership.Main"
 ```
 
-To run the same demo on PostgreSQL (see JDBC Mode below for loading the database), set `REPOSITORY_TYPE=jdbc` first.
+To run the same demo on PostgreSQL (`car_dealership_demo`; see JDBC Mode below), set `REPOSITORY_TYPE=jdbc` first.
 In PowerShell: `$env:REPOSITORY_TYPE = "jdbc"`. The recommendations are identical in both modes.
 
 ### REST API (Phase 4)
@@ -98,17 +115,14 @@ Returns details for a single car by ID.
 
 ## JDBC Mode
 
-1. Create an empty PostgreSQL database named `car_dealership`
-2. From the project root, build the schema with the migrations and load the seed catalogue (`cars.csv`):
+1. From the project root, build the demo database from the fixtures (`cars.csv`):
    ```bash
-   mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="migrate"
-   psql -U postgres -h localhost -d car_dealership -f src/main/resources/db/load_seed.sql
+   mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="recreate-demo"
    ```
-3. Set environment variables and start:
+2. Set environment variables and start (the app reads `car_dealership_demo` unless `DB_URL` names another database):
 
 ```bash
 set REPOSITORY_TYPE=jdbc
-set DB_URL=jdbc:postgresql://localhost:5432/car_dealership
 set DB_USER=postgres
 set DB_PASSWORD=postgres
 mvn spring-boot:run

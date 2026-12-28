@@ -47,8 +47,8 @@ Entry points: `Main` (console demo, no Spring), `CarDealershipApplication` (Spri
    never rank highly because of unrelated strengths.
 4. **Immutable domain objects.** `Car` and `UserPreferences` have `final` fields and defensive set
    copies, so they cannot change during a recommendation run.
-5. **Normalized schema.** makes → models → model_years → trims, with `car_specs` and `pricing` 1:1
-   on trims. See [Database](#database-postgresql) below and the migrations in `src/main/resources/db/migration/`.
+5. **Normalized schema.** makes → models → model_years → trims → configurations, with `car_specs` and
+   `pricing` 1:1 on configurations and shared `engines`. See [Database](#database-postgresql) below and the migrations in `src/main/resources/db/migration/`.
 6. **Each criterion has exactly one job: requirement or preference.** Requirements are pass/fail in
    `CarFilter`; preferences only affect ranking in `RecommendationScorer`. Where both make sense
    (budget min, drivetrain, transmission, min MPG, min/max horsepower) there are separate
@@ -96,38 +96,58 @@ Entry points: `Main` (console demo, no Spring), `CarDealershipApplication` (Spri
 ### Tables and relationships
 
 ```
-makes ──1:N──► models ──1:N──► model_years ──1:N──► trims ──┬──1:1──► car_specs
-                                                            └──1:1──► pricing
+makes ──1:N──► models ──1:N──► model_years ──1:N──► trims ──1:N──► configurations ──┬──1:1──► car_specs
+                                                                        ▲           └──1:1──► pricing
+                                                   engines ──1:N────────┘ (engine_id, NULL = unknown)
 
-makes        (id PK, name UQ, discontinued, discontinued_year)
-models       (id PK, make_id FK→makes, name)                    UQ(make_id, name)
-model_years  (id PK, model_id FK→models, year)                  UQ(model_id, year)
-trims        (id PK, model_year_id FK→model_years, public_id UQ, trim_name, body_style)
-                                                                UQ(model_year_id, trim_name)
-car_specs    (trim_id PK+FK→trims, horsepower, mpg_city, mpg_highway, reliability_score, drivetrain,
-              engine_cylinders, transmission, aftermarket_support, seating_capacity, cargo_capacity_lbs)
-pricing      (trim_id PK+FK→trims, msrp, used_market_value)
+makes          (id PK, name UQ, discontinued, discontinued_year)
+models         (id PK, make_id FK→makes, name)                    UQ(make_id, name)
+model_years    (id PK, model_id FK→models, year)                  UQ(model_id, year)
+trims          (id PK, model_year_id FK→model_years, trim_name, body_style)
+                                                                  UQ(model_year_id, trim_name)
+engines        (id PK, builder, engine_code, aliases[])           UQ(builder, engine_code)
+configurations (id PK, trim_id FK→trims, public_id UQ, engine_id FK→engines NULL, transmission,
+                transmission_code NULL, drivetrain, nhtsa_recalls_model, nhtsa_complaints_model,
+                curation_sources, curated_as_of)
+                UQ NULLS NOT DISTINCT(trim_id, engine_id, transmission, transmission_code, drivetrain)
+car_specs      (configuration_id PK+FK→configurations, horsepower, mpg_city, mpg_highway, reliability_score,
+                engine_cylinders, aftermarket_support, seating_capacity, cargo_capacity_lbs, towing_capacity_lbs)
+pricing        (configuration_id PK+FK→configurations, msrp, used_market_value)
 ```
 
 Each arrow is a foreign key, and each is **one-to-many** except the last two: one make has many models, one model has
-many model years, one model year has many trims. `car_specs` and `pricing` are **one-to-one** with `trims` because
-their primary key *is* the foreign key (`trim_id`). They are separate tables so specs and prices can be loaded or
-updated independently (e.g. by the Stage 5 importer).
+many model years, one model year has many trims, one trim has many configurations, and one engine is used by many
+configurations. `car_specs` and `pricing` are **one-to-one** with `configurations` because their primary key *is* the
+foreign key (`configuration_id`). They are separate tables so specs and prices can be loaded or updated independently.
+
+**Trim, engine, configuration (decision D2, migration V2).** A trim is what is on the window sticker; one trim can come
+with several powertrains (a 1.5T with a CVT, a 2.0 with a manual). A **configuration** is one of them: the trim plus an
+engine, a transmission and a drivetrain. It is the catalogue entry, one `Car`. An **engine** is identified by who built
+it and their code for it, `(builder, engine_code)`, e.g. (Honda, L15B7), so the same engine in several models is one
+row. An engine that isn't known is `NULL` in `configurations`, never a guessed or shared placeholder row. The
+transmission stays a type plus an optional maker's code; it has no table of its own yet. `engine_cylinders` stays in
+`car_specs`, because the car has a cylinder count even when its engine is unknown.
 
 | Table | One row per | Natural key (UNIQUE) | Notes |
 |---|---|---|---|
 | `makes` | manufacturer | `name` | `discontinued` + `discontinued_year` (NULL if active) |
 | `models` | model of a make | `(make_id, name)` | "Civic" exists once per make |
 | `model_years` | model in one year | `(model_id, year)` | |
-| `trims` | **catalogue entry** (one `Car`) | `(model_year_id, trim_name)`, `public_id` | `public_id` ("c001") is the `Car` id in both modes |
-| `car_specs` | trim | `trim_id` (PK) | specs used by filtering and scoring |
-| `pricing` | trim | `trim_id` (PK) | typical MSRP and used value |
+| `trims` | trim of a model year | `(model_year_id, trim_name)` | body style |
+| `engines` | physical engine | `(builder, engine_code)` | `aliases`: other names, edited in SQL only for now |
+| `configurations` | **catalogue entry** (one `Car`) | `public_id`; the powertrain per trim | `public_id` ("c001") is the `Car` id in both modes |
+| `car_specs` | configuration | `configuration_id` (PK) | specs used by filtering and scoring |
+| `pricing` | configuration | `configuration_id` (PK) | typical MSRP and used value |
+
+The powertrain key uses `NULLS NOT DISTINCT` (PostgreSQL 15+): normally two NULLs never count as equal, so two rows of
+one trim with an unknown engine and otherwise the same powertrain would both be allowed. They can't be told apart, so
+they count as duplicates.
 
 Surrogate keys (`SERIAL id`) are what foreign keys point at; natural keys (the UNIQUE columns) are what stop
-duplicates and what the seed loader matches on (`ON CONFLICT`).
+duplicates and what the loaders match on (`ON CONFLICT`).
 
-**Internal vs public ids.** `trims.id` is internal: it exists for joins and changes every time the database is
-rebuilt. `trims.public_id` (from `cars.csv`'s `id` column, e.g. "c001") is the car's identity outside the
+**Internal vs public ids.** `configurations.id` is internal: it exists for joins and changes every time the database is
+rebuilt. `configurations.public_id` (from the CSV's `id` column, e.g. "c001") is the car's identity outside the
 database: `Car.getId()`, API URLs (`/api/cars/c001`), and the same value in the in-memory repository. It never
 changes on reload, so links and saved references stay valid.
 
@@ -140,6 +160,7 @@ changes on reload, so links and saved references stay valid.
 | `UNIQUE` | the natural keys above | re-seeding can't duplicate rows |
 | `CHECK` (range) | `reliability_score`, `aftermarket_support` 0–100; `year` 1990 to next year | the year bound grows with the calendar, so existing rows stay valid |
 | `CHECK` (allowed values) | `body_style`, `drivetrain`, `transmission` | values match the Java enums exactly, so `CarRowMapper`'s `valueOf` can't fail on stored data |
+| `CHECK` (not blank) | `engines.builder`, `engines.engine_code`, `configurations.transmission_code` | a code is a real value or NULL, never empty |
 | `DEFAULT` | `trim_name` 'Base', `discontinued` FALSE, `cargo_capacity_lbs` 0 | |
 
 `SchemaTest` checks the UNIQUE, CHECK, and year rules by SQLSTATE against a real server.
@@ -151,8 +172,8 @@ with `discontinued_year`; `used_market_value <= msrp`.
 
 - Every join column is indexed: primary keys get an index automatically, and each UNIQUE constraint's index starts
   with its foreign key column (`make_id`, `model_id`, `model_year_id`), which serves the joins too.
-- Five extra indexes (`model_years.year`, `trims.body_style`, `car_specs.drivetrain`, `pricing.msrp`,
-  `pricing.used_market_value`) prepare for filtering in SQL. With 44 rows PostgreSQL scans the whole table anyway;
+- Extra indexes (`model_years.year`, `trims.body_style`, `configurations.drivetrain`, `configurations.trim_id`,
+  `configurations.engine_id`, `pricing.msrp`, `pricing.used_market_value`) prepare for filtering in SQL. With 44 rows PostgreSQL scans the whole table anyway;
   they start to matter when Stage 3 moves `CarFilter`'s rules into `WHERE` clauses and the catalogue grows (Stage 5).
 
 ### Files and loading
@@ -161,16 +182,18 @@ with `discontinued_year`; `used_market_value <= msrp`.
 |---|---|
 | `migration/V1__stage5_baseline.sql` | the schema as it stood when migrations were introduced (the former `schema.sql`, moved unchanged) |
 | `migration/V<n>__*.sql` | every later schema change, one numbered file each (see Migrations) |
-| `cars.csv` | **the** seed catalogue: one flat row per car (also read by `CarSeedData`) |
+| `cars.csv` | **the** demo fixtures: one flat row per car, made-up values (also read by `CarSeedData`) |
 | `seed_staging.sql` | TEMP staging table with the CSV's columns |
-| `seed_cars.sql` | normalizes staging into the six tables with set-based upserts, parents first |
+| `seed_cars.sql` | refuses unless the database is DEMO or TEST, then normalizes staging into the catalogue tables with set-based upserts, parents first (one configuration per car, engine unknown) |
 | `load_seed.sql` | psql entry point: staging, `\copy` the CSV, normalize, all in one transaction |
 
 ```
-cars.csv ──\copy──► car_seed (TEMP, flat) ──INSERT…SELECT DISTINCT…JOIN──► makes → models → model_years → trims → car_specs, pricing
+cars.csv ──\copy or COPY──► car_seed (TEMP, flat) ──INSERT…SELECT DISTINCT…JOIN──► makes → models → model_years → trims → configurations → car_specs, pricing
 ```
 
-Reading back is the reverse: `JdbcCarRepository` joins the six tables into one row per trim, and `CarRowMapper` turns
+`DemoCatalogue.loadFixtures` does the same over JDBC (the driver's COPY API), for `recreate-demo` and the tests.
+
+Reading back is the reverse: `JdbcCarRepository` joins the seven tables into one row per configuration, and `CarRowMapper` turns
 it into a `Car` (see the JDBC walkthrough below). Practice queries on this schema, each checked by `JoinPracticeTest`, are in
 [sql/join_practice.sql](sql/join_practice.sql).
 
@@ -180,11 +203,11 @@ it into a `Car` (see the JDBC walkthrough below). Practice queries on this schem
 |---|---|---|
 | `nhtsa_counts` | one count of recalls or complaints for a make, NHTSA model name, and year | written only from an HTTP 200 response; a failed request leaves the old row (or none) |
 | `assessments` | one human-reviewed reliability or aftermarket assessment of a configuration | status DRAFT, PROPOSED, APPROVED, REJECTED, SUPERSEDED; a CHECK requires final score, confidence and review date when APPROVED |
-| `assessment_trims` | one trim an assessment covers | many-to-many: one assessment can cover several trims |
+| `assessment_configurations` | one configuration an assessment covers | many-to-many: one assessment can cover several configurations (was `assessment_trims` before V2; PR 3 replaces it with scoped assessments) |
 | `assessment_sources` | one source behind an assessment | link, title, kind, evidence kind, date accessed, our one-line finding |
 
-`trims` gained `nhtsa_recalls_model`, `nhtsa_complaints_model`, `curation_sources`, `curated_as_of`; `car_specs`
-gained `towing_capacity_lbs`, and its two scores became nullable (`CHECK 1-100`).
+`configurations` holds `nhtsa_recalls_model`, `nhtsa_complaints_model`, `curation_sources`, `curated_as_of` (on
+`trims` before V2); `car_specs` gained `towing_capacity_lbs`, and its two scores became nullable (`CHECK 1-100`).
 
 ### Import flow (ETL)
 
@@ -195,15 +218,18 @@ NHTSA API ──NhtsaClient──► Ok(count) ──NhtsaImporter──► nhts
                       └──► Failed(reason): nothing stored ───────────────────────────────────────┘
               (successful raw responses saved under data/raw/nhtsa, git-ignored)
 
-sql/record_assessment.sql ──► assessments (+ trims, sources) ──PublishAssessmentMain──► car_specs scores
+sql/record_assessment.sql ──► assessments (+ configurations, sources) ──PublishAssessmentMain──► car_specs scores
 ```
 
 - **Extract:** `NhtsaClient` accepts only HTTP 200 with a readable results list whose stated count matches the
   records. Anything else (4xx, 5xx, timeout, bad JSON, partial response) is a `Failed` with a reason. Tests use saved
   responses in `src/test/resources/nhtsa/` through a fake transport, so they never touch the network.
 - **Transform:** `CuratedCatalogueReader` checks the header, then every row, and reports all of a row's problems.
-- **Load:** `CatalogueLoader` upserts parents first in one transaction and never touches the two scores. Importing
-  the same file twice changes nothing.
+  Each row is one configuration; rows may share a trim when their powertrains differ, must agree on its body style,
+  and give an engine as builder and code together or not at all.
+- **Load:** `CatalogueLoader` checks the catalogue kind (REAL or TEST), then upserts parents first in one transaction
+  and never touches the two scores. A known engine becomes (or reuses) one `engines` row. Importing the same file
+  twice changes nothing.
 
 ### Migrations (Flyway)
 
@@ -225,8 +251,38 @@ This was planned for Stage 7 and was brought forward to Stage 5 by the owner's d
   applied migration no longer matches its file. Spring's own Flyway startup migration is disabled
   (`spring.flyway.enabled=false`); the check sits in `AppConfig`, a narrow Stage 5 exception to "Spring waits for
   Stage 6".
-- **Rebuilding a local database** means dropping it, creating it empty, migrating, and reloading the seed data (README).
-  There is no drop-all script any more.
+- **V2, catalogue configurations, is data-preserving.** It runs as one transaction on a database that already has
+  cars: every trim becomes exactly one configuration with the same public id, transmission and drivetrain, and an
+  unknown engine; specs, pricing and assessment links move to it; nothing is guessed. It refuses to run (changing
+  nothing) if a trim lacks specs or pricing. `CatalogueUpgradeTest` builds a database at V1, loads the 44 fixtures the
+  V1 way (`src/test/resources/db/v1/seed_cars_v1.sql`, a frozen copy of the V1 loader), migrates, and checks every
+  stored value and every `Car` field.
+- **Rebuilding** applies to the demo only: `DatabaseMain recreate-demo`. The real catalogue is never dropped.
+  There is no drop-all script.
+
+### Catalogue kinds (REAL, DEMO, TEST)
+
+The made-up fixtures and the real catalogue never share a database (decision D6). Each database records what it holds
+in `catalogue_info`, one row, set once by `DatabaseMain init` and never changed: its primary key can only be `TRUE`, and
+a trigger refuses `UPDATE`, `DELETE`, and `TRUNCATE`. A migration can't know which kind an existing database is, so V2
+leaves it empty and every program refuses the database until it is set.
+
+| Kind | Database | Allowed writers |
+|---|---|---|
+| REAL | `car_dealership` (starts empty) | `CatalogueLoader` (`ImportMain`), `AssessmentPublisher`, `record_assessment.sql` |
+| DEMO | `car_dealership_demo` | the fixture loader (`seed_cars.sql`, `recreate-demo`) |
+| TEST | `*_test` | all of them |
+
+- **The rule lives in PostgreSQL:** `require_catalogue_kind(action, allowed...)` raises an error unless the kind is
+  one of `allowed`. Every writer calls it first, inside its own transaction, so a psql script is refused exactly like
+  Java. `CatalogueInfo` is the Java side (`read`, `init`, `require`).
+- **Names must fit the kind** (`CatalogueInfo.init`): TEST only on names ending in `_test`, REAL never there and never
+  on `car_dealership_demo`, DEMO never on `car_dealership`. DEMO is allowed on `_test` names so tests can rebuild a demo
+  of their own.
+- **Defaults** (`DatabaseConfig`): `Main` and Spring read `car_dealership_demo`; `ImportMain`, `PublishAssessmentMain`
+  and `DatabaseMain` use `car_dealership`. `DB_URL` overrides all of them, and the kind check still applies.
+- **`recreate-demo`** (`DemoCatalogue.recreate`) drops a database only if it is already a DEMO catalogue or has no
+  tables at all, and refuses `car_dealership` by name.
 
 ## JDBC walkthrough
 
@@ -259,8 +315,8 @@ try (Connection conn = dataSource.getConnection();           // borrow from the 
   The API answers it with 503 (see "Errors and status codes").
 - **Bad input is not an error:** `findById` with an unknown, blank, or malformed id returns `Optional.empty()` (HTTP
   404 in the API). Before Stage 3 it parsed the id as a number, so `findById("c001")` threw and the API answered 500.
-- **One query, two uses:** `SELECT_CARS` (the six-table join) is shared by `findAll` (`ORDER BY t.public_id COLLATE "C"`)
-  and `findById` (`WHERE t.public_id = ?`). `COLLATE "C"` sorts by character codes like Java's `String.compareTo`, so
+- **One query, two uses:** `SELECT_CARS` (the seven-table join) is shared by `findAll` (`ORDER BY c.public_id COLLATE "C"`)
+  and `findById` (`WHERE c.public_id = ?`). `COLLATE "C"` sorts by character codes like Java's `String.compareTo`, so
   both repositories return cars in the same order.
 - **Filtering in SQL:** `findMatching(prefs, currentYear)` adds one `WHERE` condition per requirement the user set
   and nothing for the rest, so only matching rows leave the database. Values travel only as parameters: numbers with
