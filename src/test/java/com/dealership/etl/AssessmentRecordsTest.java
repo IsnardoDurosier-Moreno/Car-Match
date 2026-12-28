@@ -14,8 +14,10 @@ import static com.dealership.etl.AssessmentFixtures.OWNER;
 import static com.dealership.etl.AssessmentFixtures.RESEARCHER;
 import static com.dealership.etl.AssessmentFixtures.approve;
 import static com.dealership.etl.AssessmentFixtures.approved;
+import static com.dealership.etl.AssessmentFixtures.bareDraft;
 import static com.dealership.etl.AssessmentFixtures.decide;
 import static com.dealership.etl.AssessmentFixtures.draft;
+import static com.dealership.etl.AssessmentFixtures.giveTestEngine;
 import static com.dealership.etl.AssessmentFixtures.insertDraft;
 import static com.dealership.etl.AssessmentFixtures.submit;
 import static com.dealership.etl.AssessmentFixtures.transaction;
@@ -44,6 +46,7 @@ class AssessmentRecordsTest {
     void setUp() throws Exception {
         db = EtlTestData.freshDatabase();
         new CatalogueLoader(db).load(cars(CIVIC, CIVIC_HATCH));
+        giveTestEngine(db);
     }
 
     /** Expects the transaction to be refused with a message containing {@code expected}; returns the error. */
@@ -53,14 +56,18 @@ class AssessmentRecordsTest {
         return e;
     }
 
-    /** A draft with one research area, one finding, one evidence link to a new source, and one confidence factor. */
+    /**
+     * A complete, valid draft whose RECURRING_PROBLEMS area is LIMITED, with one finding backed by one isolated, direct,
+     * reported source, and whose GAPS factor limits the confidence.
+     */
     private int fullDraft() throws Exception {
         int id = draft(db, "RELIABILITY", SPORT);
+        String area = "(SELECT id FROM research_areas WHERE assessment_id = " + id
+                + " AND area = 'RECURRING_PROBLEMS')";
         transaction(db,
-                "INSERT INTO research_areas (assessment_id, dimension, area, status, conclusion, summary) VALUES ("
-                        + id + ", 'RELIABILITY', 'RECURRING_PROBLEMS', 'LIMITED', 'MIXED', 'test area')",
-                "INSERT INTO findings (research_area_id, statement) SELECT id, 'test finding' FROM research_areas "
-                        + "WHERE assessment_id = " + id,
+                "UPDATE research_areas SET status = 'LIMITED', conclusion = 'MIXED', summary = 'test area' "
+                        + "WHERE id = " + area,
+                "INSERT INTO findings (research_area_id, statement) SELECT " + area + ", 'test finding'",
                 "INSERT INTO sources (url, title, source_kind, accessed_on) "
                         + "VALUES ('https://example.org/" + id + "', 'test source', 'FORUM', '2026-12-28')",
                 "INSERT INTO finding_evidence (finding_id, source_id, configuration_id, relation, direction, "
@@ -68,7 +75,8 @@ class AssessmentRecordsTest {
                         + "'SUPPORTS', 'ISOLATED', 'REPORTED', 'test note' FROM findings f "
                         + "JOIN research_areas ra ON ra.id = f.research_area_id, configurations c "
                         + "WHERE ra.assessment_id = " + id + " AND c.public_id = '" + SPORT + "'",
-                "INSERT INTO confidence_factors VALUES (" + id + ", 'GAPS', 'LIMITS', 'test gap')");
+                "UPDATE confidence_factors SET rating = 'LIMITS', note = 'test gap' WHERE assessment_id = " + id
+                        + " AND factor = 'GAPS'");
         return id;
     }
 
@@ -227,7 +235,7 @@ class AssessmentRecordsTest {
                 "UPDATE confidence_factors SET rating = 'UNKNOWN'",
                 "DELETE FROM assessment_configurations WHERE assessment_id = " + id);
 
-        assertTrue(content(id).startsWith("RELIABILITY | test configuration | 2024 | 2024 | ANY"), content(id));
+        assertTrue(content(id).startsWith("RELIABILITY | test configuration | 2024 | 2024 | SPECIFIED"), content(id));
         assertTrue(content(id).contains("better summary"), content(id));
     }
 
@@ -263,12 +271,13 @@ class AssessmentRecordsTest {
         submit(db, submitted);
         int open = fullDraft();
 
+        String area = " AND area = 'RECURRING_PROBLEMS')";
         refused("assessment " + submitted + " is PROPOSED", "UPDATE findings SET research_area_id = "
-                + "(SELECT id FROM research_areas WHERE assessment_id = " + submitted + ") "
-                + "WHERE research_area_id = (SELECT id FROM research_areas WHERE assessment_id = " + open + ")");
+                + "(SELECT id FROM research_areas WHERE assessment_id = " + submitted + area
+                + " WHERE research_area_id = (SELECT id FROM research_areas WHERE assessment_id = " + open + area);
         refused("assessment " + submitted + " is PROPOSED", "UPDATE findings SET research_area_id = "
-                + "(SELECT id FROM research_areas WHERE assessment_id = " + open + ") "
-                + "WHERE research_area_id = (SELECT id FROM research_areas WHERE assessment_id = " + submitted + ")");
+                + "(SELECT id FROM research_areas WHERE assessment_id = " + open + area
+                + " WHERE research_area_id = (SELECT id FROM research_areas WHERE assessment_id = " + submitted + area);
     }
 
     @Test
@@ -291,7 +300,8 @@ class AssessmentRecordsTest {
         int id = draft(db, "RELIABILITY", SPORT);
         try (Connection editor = db.getConnection(); Statement edit = editor.createStatement()) {
             editor.setAutoCommit(false);
-            edit.execute("INSERT INTO confidence_factors VALUES (" + id + ", 'RECENCY', 'SUPPORTS', 'in progress')");
+            edit.execute("UPDATE confidence_factors SET note = 'in progress' WHERE assessment_id = " + id
+                    + " AND factor = 'RECENCY'");
 
             // While the edit is open, the assessment row is locked FOR SHARE: the submission can't slip in between.
             SQLException e = refused("lock timeout", "SET LOCAL lock_timeout = '300ms'", RESEARCHER,
@@ -301,7 +311,8 @@ class AssessmentRecordsTest {
             editor.commit();
         }
         submit(db, id);
-        assertEquals("1", query(db, "SELECT count(*) FROM confidence_factors WHERE assessment_id = " + id));
+        assertEquals("in progress", query(db, "SELECT note FROM confidence_factors WHERE assessment_id = " + id
+                + " AND factor = 'RECENCY'"));
     }
 
     // --- History is kept ---
@@ -337,7 +348,7 @@ class AssessmentRecordsTest {
 
     @Test
     void eachScopeFacetIsSpecifiedWithAValueAnyWithAReasonOrUnknown() throws Exception {
-        int id = draft(db, "RELIABILITY", SPORT);
+        int id = bareDraft(db, "RELIABILITY", SPORT);
         String update = "UPDATE assessments SET ";
         String where = " WHERE id = " + id;
 
@@ -352,7 +363,8 @@ class AssessmentRecordsTest {
                 () -> refused("assessments_years", update + "year_from = 2025" + where));
 
         transaction(db, "INSERT INTO engines (builder, engine_code) VALUES ('Honda', 'TEST1')",
-                update + "engine_scope = 'SPECIFIED', engine_id = (SELECT id FROM engines), engine_scope_note = NULL,"
+                update + "engine_scope = 'SPECIFIED', engine_id = (SELECT id FROM engines WHERE builder = 'Honda'), "
+                        + "engine_scope_note = NULL,"
                         + " transmission_code = 'TEST-CVT', drivetrain_scope = 'UNKNOWN', drivetrain = NULL" + where);
         assertEquals("SPECIFIED SPECIFIED UNKNOWN", query(db, "SELECT engine_scope || ' ' || transmission_scope "
                 + "|| ' ' || drivetrain_scope FROM assessments" + where));
@@ -360,8 +372,8 @@ class AssessmentRecordsTest {
 
     @Test
     void researchAreasBelongToTheirDimension() throws Exception {
-        int reliability = draft(db, "RELIABILITY", SPORT);
-        int aftermarket = draft(db, "AFTERMARKET", SPORT);
+        int reliability = bareDraft(db, "RELIABILITY", SPORT);
+        int aftermarket = bareDraft(db, "AFTERMARKET", SPORT);
         String insert = "INSERT INTO research_areas (assessment_id, dimension, area, status, summary) VALUES (";
 
         for (String area : List.of("RECURRING_PROBLEMS", "SEVERITY_AND_REPAIR_COST", "AFFECTED_SCOPE_AND_FIXES",
@@ -387,7 +399,7 @@ class AssessmentRecordsTest {
 
     @Test
     void anAreaHasAConclusionExactlyWhenItWasAssessed() throws Exception {
-        int id = draft(db, "RELIABILITY", SPORT);
+        int id = bareDraft(db, "RELIABILITY", SPORT);
         String insert = "INSERT INTO research_areas (assessment_id, dimension, area, status, conclusion, summary) "
                 + "VALUES (" + id + ", 'RELIABILITY', 'RECURRING_PROBLEMS', ";
 

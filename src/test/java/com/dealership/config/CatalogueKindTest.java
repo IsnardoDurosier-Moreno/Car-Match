@@ -113,13 +113,16 @@ class CatalogueKindTest {
     @Test
     void thePsqlLoaderRunsTheSameGuard() throws Exception {
         // load_seed.sql uses \copy and \ir, which only psql understands; it must pull in seed_cars.sql, whose first
-        // statement is the guard, so the psql route is refused exactly like the Java one.
+        // statement is the guard, so the psql route is refused exactly like the Java one. Since V4 the same block also
+        // allows the fixture scores, after the guard, for that transaction only.
         String loader = Files.readString(Path.of("src/main/resources/db/load_seed.sql"), StandardCharsets.UTF_8);
         String seed = Files.readString(Path.of("src/main/resources/db/seed_cars.sql"), StandardCharsets.UTF_8);
         assertTrue(loader.contains("\\ir seed_cars.sql"));
-        String firstStatement = seed.lines().filter(l -> !l.isBlank() && !l.startsWith("--")).findFirst().orElse("");
+        String code = String.join(" ", seed.lines().filter(l -> !l.isBlank() && !l.startsWith("--"))
+                .map(String::strip).toList());
+        String firstStatement = code.substring(0, code.indexOf("END $$;") + "END $$;".length());
         assertEquals("DO $$ BEGIN PERFORM require_catalogue_kind('loading the demo fixtures', 'DEMO', 'TEST'); "
-                + "END $$;", firstStatement);
+                + "PERFORM allow_fixture_scores(); END $$;", firstStatement);
     }
 
     // --- recreate-demo ---

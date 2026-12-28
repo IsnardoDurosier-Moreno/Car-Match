@@ -1,35 +1,45 @@
 package com.dealership.etl;
 
-import com.dealership.config.CatalogueInfo;
-import com.dealership.config.CatalogueInfo.Kind;
 import com.dealership.repository.RepositoryException;
+import org.postgresql.util.PSQLException;
 
 import javax.sql.DataSource;
+import java.sql.Array;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
- * Publishes an owner-approved assessment (CURATION.md): copies its final score into {@code car_specs} for every
- * configuration it covers ({@code assessment_configurations}), and marks any earlier approved assessment it replaces as
- * SUPERSEDED. All in one transaction, with the assessment row locked, so a half-published assessment can't exist.
+ * Publishes, withdraws and checks human-reviewed assessments (CURATION.md). The rules live in PostgreSQL (V3, V4):
+ * {@code publish_assessment}, {@code withdraw_assessment}, {@code assessment_problems} and
+ * {@code published_score_problems} do the work, each in one transaction; this class only names the owner
+ * ({@code assessment_act_as}) in that same transaction and turns the database's refusals into
+ * {@link IllegalStateException}s with its message.
  * <p>
- * Publishing is the owner's act: the owner's name is recorded (as {@code assessment_act_as('OWNER', name, note)},
- * V3) on every status change it makes, and the database refuses a supersession without it.
- * <p>
- * Refused (nothing changes) when the database is not a REAL or TEST catalogue (the demo's scores are made up and
- * have no assessments), when the assessment is not APPROVED, covers no configurations, or would replace an earlier
- * approved assessment that also covers configurations this one doesn't: that earlier assessment must be split or
- * replaced explicitly, otherwise some cars would keep a score whose record was superseded.
+ * Publishing copies an APPROVED assessment's final score, with its id, into {@code car_specs} for every configuration
+ * it covers, and supersedes the earlier approved assessments it fully covers. Withdrawing clears the scores it
+ * published (those cars become "not assessed", never 0). Both are refused outside a REAL or TEST catalogue.
  */
 public class AssessmentPublisher {
 
     /** What was published. */
     public record Published(int assessmentId, String dimension, int finalScore, int configurationsUpdated,
                             List<Integer> superseded) {}
+
+    /** One inconsistency between the catalogue's scores and the assessment records. */
+    public record ScoreProblem(String publicId, String dimension, String problem) {
+        @Override
+        public String toString() {
+            return publicId + " " + dimension + ": " + problem;
+        }
+    }
+
+    /** PostgreSQL's SQLSTATE for RAISE EXCEPTION without its own code: a rule refused the change. */
+    private static final String RAISED = "P0001";
 
     private final DataSource dataSource;
 
@@ -38,130 +48,102 @@ public class AssessmentPublisher {
     }
 
     /**
-     * @param ownerName who is publishing, recorded with role OWNER in {@code assessment_events}
+     * @param ownerName who is publishing, recorded with role OWNER on every status change it makes
+     * @throws IllegalStateException if the database refuses (not approved, not valid, a partial overlap, the demo)
      */
     public Published publish(int assessmentId, String ownerName) {
+        return asOwner(ownerName, null, "publish assessment " + assessmentId, conn -> {
+            try (PreparedStatement stmt = conn.prepareStatement("SELECT * FROM publish_assessment(?)")) {
+                stmt.setInt(1, assessmentId);
+                try (ResultSet rs = stmt.executeQuery()) {
+                    rs.next();
+                    Array superseded = rs.getArray("superseded_ids");
+                    return new Published(assessmentId, rs.getString("published_dimension"),
+                            rs.getInt("published_score"), rs.getInt("configurations_updated"),
+                            Arrays.asList((Integer[]) superseded.getArray()));
+                }
+            }
+        });
+    }
+
+    /**
+     * @return how many configurations' scores were cleared
+     * @throws IllegalStateException if the database refuses (not approved, no reason, the demo)
+     */
+    public int withdraw(int assessmentId, String ownerName, String reason) {
+        return asOwner(ownerName, reason, "withdraw assessment " + assessmentId, conn -> {
+            try (PreparedStatement stmt = conn.prepareStatement("SELECT withdraw_assessment(?, ?)")) {
+                stmt.setInt(1, assessmentId);
+                stmt.setString(2, reason);
+                try (ResultSet rs = stmt.executeQuery()) {
+                    rs.next();
+                    return rs.getInt(1);
+                }
+            }
+        });
+    }
+
+    /** Why an assessment can't be submitted, approved or published; empty if nothing stands in the way. */
+    public List<String> problems(int assessmentId) {
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement stmt = conn.prepareStatement("SELECT * FROM assessment_problems(?)")) {
+            stmt.setInt(1, assessmentId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                List<String> problems = new ArrayList<>();
+                while (rs.next()) {
+                    problems.add(rs.getString(1));
+                }
+                return problems;
+            }
+        } catch (SQLException e) {
+            throw new RepositoryException("Failed to check assessment " + assessmentId, e);
+        }
+    }
+
+    /** The consistency check: every published score that doesn't match its record, and every unpublished approval. */
+    public List<ScoreProblem> checkPublishedScores() {
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement stmt = conn.prepareStatement("SELECT * FROM published_score_problems()");
+             ResultSet rs = stmt.executeQuery()) {
+            List<ScoreProblem> problems = new ArrayList<>();
+            while (rs.next()) {
+                problems.add(new ScoreProblem(rs.getString("public_id"), rs.getString("dimension"),
+                        rs.getString("problem")));
+            }
+            return problems;
+        } catch (SQLException e) {
+            throw new RepositoryException("Failed to check the published scores", e);
+        }
+    }
+
+    private interface Work<T> {
+        T run(Connection conn) throws SQLException;
+    }
+
+    /** Runs the work in one transaction with the owner named as the actor; a refusal changes nothing. */
+    private <T> T asOwner(String ownerName, String note, String action, Work<T> work) {
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
             try {
-                Published result = publish(conn, assessmentId, ownerName);
+                try (PreparedStatement stmt = conn.prepareStatement("SELECT assessment_act_as('OWNER', ?, ?)")) {
+                    stmt.setString(1, ownerName);
+                    stmt.setString(2, note);
+                    stmt.execute();
+                }
+                T result = work.run(conn);
                 conn.commit();
                 return result;
             } catch (SQLException | RuntimeException e) {
                 conn.rollback();
                 throw e;
             }
+        } catch (PSQLException e) {
+            if (RAISED.equals(e.getSQLState()) && e.getServerErrorMessage() != null) {
+                throw new IllegalStateException(e.getServerErrorMessage().getMessage(), e);
+            }
+            throw new RepositoryException("Failed to " + action + " (nothing changed)", e);
         } catch (SQLException e) {
-            throw new RepositoryException("Failed to publish assessment " + assessmentId + " (nothing changed)", e);
-        }
-    }
-
-    private Published publish(Connection conn, int id, String ownerName) throws SQLException {
-        CatalogueInfo.require(conn, "publishing an assessment", Kind.REAL, Kind.TEST);
-        String dimension;
-        String status;
-        Integer finalScore;
-        // FOR UPDATE locks the row until commit, so two people can't publish or change it at the same time.
-        try (PreparedStatement stmt = conn.prepareStatement(
-                "SELECT dimension, status, final_score FROM assessments WHERE id = ? FOR UPDATE")) {
-            stmt.setInt(1, id);
-            try (ResultSet rs = stmt.executeQuery()) {
-                if (!rs.next()) {
-                    throw new IllegalStateException("No assessment with id " + id);
-                }
-                dimension = rs.getString("dimension");
-                status = rs.getString("status");
-                finalScore = rs.getObject("final_score", Integer.class);
-            }
-        }
-        if (!"APPROVED".equals(status)) {
-            throw new IllegalStateException("Assessment " + id + " is " + status
-                    + "; only an APPROVED assessment can be published");
-        }
-
-        List<Integer> covered = ints(conn,
-                "SELECT configuration_id FROM assessment_configurations WHERE assessment_id = ?", id);
-        if (covered.isEmpty()) {
-            throw new IllegalStateException("Assessment " + id
-                    + " covers no configurations (add rows to assessment_configurations)");
-        }
-
-        // Earlier approved assessments of the same dimension that share a configuration with this one.
-        List<Integer> overlapping = ints(conn, """
-                SELECT DISTINCT a.id FROM assessments a JOIN assessment_configurations ac ON ac.assessment_id = a.id
-                WHERE a.status = 'APPROVED' AND a.dimension = ? AND a.id <> ?
-                  AND ac.configuration_id IN
-                      (SELECT configuration_id FROM assessment_configurations WHERE assessment_id = ?)
-                ORDER BY a.id""", dimension, id, id);
-        for (int other : overlapping) {
-            List<String> notCovered = strings(conn, """
-                    SELECT c.public_id FROM configurations c WHERE c.id IN (
-                        SELECT configuration_id FROM assessment_configurations WHERE assessment_id = ?
-                        EXCEPT SELECT configuration_id FROM assessment_configurations WHERE assessment_id = ?)
-                    ORDER BY c.public_id COLLATE "C\"""", other, id);
-            if (!notCovered.isEmpty()) {
-                throw new IllegalStateException("Approved assessment " + other + " also covers configurations "
-                        + notCovered + " that assessment " + id + " does not; replace or split it explicitly");
-            }
-        }
-
-        // The column comes from the dimension, which a CHECK constraint limits to two values; never from input.
-        String column = switch (dimension) {
-            case "RELIABILITY" -> "reliability_score";
-            case "AFTERMARKET" -> "aftermarket_support";
-            default -> throw new IllegalStateException("Unknown dimension " + dimension);
-        };
-        int updated;
-        try (PreparedStatement stmt = conn.prepareStatement("UPDATE car_specs SET " + column + " = ? "
-                + "WHERE configuration_id IN "
-                + "(SELECT configuration_id FROM assessment_configurations WHERE assessment_id = ?)")) {
-            stmt.setInt(1, finalScore);
-            stmt.setInt(2, id);
-            updated = stmt.executeUpdate();
-        }
-        for (int other : overlapping) {
-            // The actor lasts until this transaction ends; the database logs the change with it (V3).
-            try (PreparedStatement stmt = conn.prepareStatement("SELECT assessment_act_as('OWNER', ?, ?)")) {
-                stmt.setString(1, ownerName);
-                stmt.setString(2, "superseded by assessment " + id);
-                stmt.execute();
-            }
-            try (PreparedStatement stmt = conn.prepareStatement(
-                    "UPDATE assessments SET status = 'SUPERSEDED' WHERE id = ?")) {
-                stmt.setInt(1, other);
-                stmt.executeUpdate();
-            }
-        }
-        return new Published(id, dimension, finalScore, updated, overlapping);
-    }
-
-    private static List<Integer> ints(Connection conn, String sql, Object... values) throws SQLException {
-        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
-            for (int i = 0; i < values.length; i++) {
-                stmt.setObject(i + 1, values[i]);
-            }
-            try (ResultSet rs = stmt.executeQuery()) {
-                List<Integer> result = new ArrayList<>();
-                while (rs.next()) {
-                    result.add(rs.getInt(1));
-                }
-                return result;
-            }
-        }
-    }
-
-    private static List<String> strings(Connection conn, String sql, Object... values) throws SQLException {
-        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
-            for (int i = 0; i < values.length; i++) {
-                stmt.setObject(i + 1, values[i]);
-            }
-            try (ResultSet rs = stmt.executeQuery()) {
-                List<String> result = new ArrayList<>();
-                while (rs.next()) {
-                    result.add(rs.getString(1));
-                }
-                return result;
-            }
+            throw new RepositoryException("Failed to " + action + " (nothing changed)", e);
         }
     }
 }

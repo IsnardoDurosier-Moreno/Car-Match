@@ -37,9 +37,9 @@ class AssessmentRecordsUpgradeTest {
 
     @Test
     void withNoOldAssessmentsV3ReplacesTheTables() throws Exception {
-        assertEquals(1, new DatabaseMigrations(db).migrate(), "V3 applied");
+        assertEquals(2, new DatabaseMigrations(db).migrate(), "V3 and V4 applied");
 
-        assertEquals("3", value("SELECT max(version) FROM flyway_schema_history WHERE success"));
+        assertEquals("4", value("SELECT max(version) FROM flyway_schema_history WHERE success"));
         assertEquals("f", value("SELECT to_regclass('public.assessment_sources') IS NOT NULL"));
         for (String table : new String[] {"assessments", "assessment_configurations", "research_areas", "findings",
                 "sources", "finding_evidence", "confidence_factors", "assessment_events"}) {

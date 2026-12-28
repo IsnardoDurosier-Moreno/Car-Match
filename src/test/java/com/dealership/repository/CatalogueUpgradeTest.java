@@ -164,7 +164,7 @@ class CatalogueUpgradeTest {
     }
 
     /** The fixtures loaded the way V1 loaded them: staging table, COPY, then the frozen V1 normalization script. */
-    private static void loadV1Fixtures(Connection c) throws Exception {
+    static void loadV1Fixtures(Connection c) throws Exception {
         execute(c, Files.readString(DB_DIR.resolve("seed_staging.sql"), StandardCharsets.UTF_8));
         try (Reader csv = Files.newBufferedReader(DB_DIR.resolve("cars.csv"), StandardCharsets.UTF_8)) {
             new CopyManager(c.unwrap(BaseConnection.class))

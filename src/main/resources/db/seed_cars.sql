@@ -1,4 +1,4 @@
--- Normalizes the staging table car_seed (one flat row per car) into the catalogue tables (schema V2).
+-- Normalizes the staging table car_seed (one flat row per car) into the catalogue tables (schema V2; V4 for scores).
 -- Expects car_seed to be loaded already (see load_seed.sql). Order matters: parents before children,
 -- because each step looks up the ids created by the step before it.
 --
@@ -11,7 +11,13 @@
 -- EXCLUDED is PostgreSQL's name for "the row we tried to insert" inside ON CONFLICT ... DO UPDATE.
 
 -- 0. Never into the real catalogue. PERFORM runs the check and discards its result (DO = an anonymous block).
-DO $$ BEGIN PERFORM require_catalogue_kind('loading the demo fixtures', 'DEMO', 'TEST'); END $$;
+--    The fixture scores are made up and have no assessments; allow_fixture_scores() (V4) lets them in for the rest
+--    of this transaction only, and only in DEMO or TEST. So the whole script runs in one transaction
+--    (load_seed.sql: BEGIN ... COMMIT; DemoCatalogue.loadFixtures opens one).
+DO $$ BEGIN
+    PERFORM require_catalogue_kind('loading the demo fixtures', 'DEMO', 'TEST');
+    PERFORM allow_fixture_scores();
+END $$;
 
 -- 1. Makes: one row per distinct make. A discontinued year implies discontinued = TRUE.
 INSERT INTO makes (name, discontinued, discontinued_year)
