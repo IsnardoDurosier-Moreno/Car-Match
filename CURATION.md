@@ -137,7 +137,10 @@ research (AI-assisted, outside the app) -> research report + proposed score
         -> owner review (approve / reject / adjust) -> approved assessment -> catalogue score
 ```
 
-- **Now (Stage 5):** the tables that hold assessments and their sources, and a simple way to record a reviewed
-  assessment (SQL or a small command). No dashboard, no automated research.
+- **Now (Stage 5):** the tables that hold assessments and their sources (`assessments`, `assessment_trims`,
+  `assessment_sources`), a psql template to record one ([sql/record_assessment.sql](sql/record_assessment.sql)), and
+  a command that publishes an approved one (`PublishAssessmentMain <id>`). Publishing refuses anything not APPROVED,
+  copies the final score to the trims it covers in one transaction, and marks the approved assessment it replaces as
+  SUPERSEDED. No dashboard, no automated research.
 - **Later:** an automated research assistant that only uses sources whose terms allow it, and an admin page for
   reviewing proposals (with Stage 7's users and Stage 8's frontend). Both are out of scope for Stage 5.

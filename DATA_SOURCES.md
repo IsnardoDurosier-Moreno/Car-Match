@@ -101,6 +101,20 @@ partial VINs and incident details; CarMatch stores counts and complaint numbers 
 `NHTSACampaignNumber`, `Component`, `Summary`, `Consequence`, `Remedy`, `overTheAirUpdate`). Same success rules as
 complaints; recalls are verified technical evidence for reliability research (see [CURATION.md](CURATION.md)).
 
+**The recall endpoint wants different names from the complaint endpoint.** Checked live on 2026-12-27:
+
+| 2024 Honda, model name | Recalls | Complaints |
+|---|---|---|
+| `CIVIC` | HTTP 200, 3 recalls | HTTP 400 (not in the complaint index) |
+| `CIVIC SEDAN` | HTTP 400 | HTTP 200, 135 |
+| `CIVIC HATCHBACK` | not checked | HTTP 200, 144 |
+
+NHTSA's recall index (`products/vehicle/models?issueType=r`) also lists `CIVIC SEDAN`, yet the recall endpoint
+rejects it, so the index can't be trusted to name what the recall endpoint accepts. Each curated car therefore has
+two names, `nhtsa_recalls_model` and `nhtsa_complaints_model`, both entered by hand after checking. The importer
+checks the complaint name against the complaint index first and reports a mismatch without calling the endpoint.
+Recalls are counted by distinct campaign number and complaints by distinct ODI number.
+
 ### Safety ratings: zero was a name mismatch
 
 `api.nhtsa.gov/SafetyRatings/modelyear/2024/make/honda/model/civic` returned 0 results. The model list for the make

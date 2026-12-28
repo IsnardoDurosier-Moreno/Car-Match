@@ -22,11 +22,11 @@ public class Car {
     private final int horsepower;
     private final int mpgCity;
     private final int mpgHighway;
-    private final int reliabilityScore;
+    private final Integer reliabilityScore;   // 1-100, or null: not assessed yet (see CURATION.md)
     private final Drivetrain drivetrain;
     private final int engineCylinders;
     private final Transmission transmission;
-    private final int aftermarketSupport;
+    private final Integer aftermarketSupport; // 1-100, or null: not assessed yet
     private final boolean discontinuedMake;
     private final int cargoCapacityLbs;
     private final int seatingCapacity;
@@ -43,11 +43,11 @@ public class Car {
             int horsepower,
             int mpgCity,
             int mpgHighway,
-            int reliabilityScore,
+            Integer reliabilityScore,
             Drivetrain drivetrain,
             int engineCylinders,
             Transmission transmission,
-            int aftermarketSupport,
+            Integer aftermarketSupport,
             boolean discontinuedMake,
             int cargoCapacityLbs,
             int seatingCapacity) {
@@ -121,7 +121,8 @@ public class Car {
         return (mpgCity + mpgHighway) / 2;
     }
 
-    public int getReliabilityScore() {
+    /** The approved reliability score (1-100), or null if this configuration has not been assessed yet. */
+    public Integer getReliabilityScore() {
         return reliabilityScore;
     }
 
@@ -137,7 +138,8 @@ public class Car {
         return transmission;
     }
 
-    public int getAftermarketSupport() {
+    /** The approved aftermarket-support score (1-100), or null if not assessed yet. */
+    public Integer getAftermarketSupport() {
         return aftermarketSupport;
     }
 

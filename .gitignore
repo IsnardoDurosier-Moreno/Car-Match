@@ -9,3 +9,6 @@ target/
 *.war
 *.log
 .env
+
+# Stage 5: raw responses saved by the importer (re-fetchable, not source code)
+data/raw/

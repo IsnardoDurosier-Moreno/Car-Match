@@ -48,6 +48,12 @@
             <version>${postgresql.version}</version>
         </dependency>
 
+        <!-- Stage 5: reading NHTSA's JSON in the importer (version managed by the Spring Boot BOM) -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+
         <!-- Phase 4: REST API -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

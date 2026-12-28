@@ -1,0 +1,34 @@
+package com.dealership.etl;
+
+import com.dealership.config.DatabaseConfig;
+
+/**
+ * Publishes one approved assessment (see AssessmentPublisher and sql/record_assessment.sql):
+ * <pre>
+ * mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.PublishAssessmentMain -Dexec.args="12"
+ * </pre>
+ */
+public final class PublishAssessmentMain {
+
+    private PublishAssessmentMain() {
+    }
+
+    public static void main(String[] args) {
+        if (args.length != 1 || !args[0].matches("\\d+")) {
+            System.err.println("Usage: PublishAssessmentMain <assessment id>");
+            System.exit(2);
+        }
+        DatabaseConfig database = new DatabaseConfig();
+        try {
+            AssessmentPublisher.Published p = new AssessmentPublisher(database.getDataSource())
+                    .publish(Integer.parseInt(args[0]));
+            System.out.printf("Published assessment %d: %s = %d for %d trim(s); superseded %s%n",
+                    p.assessmentId(), p.dimension(), p.finalScore(), p.trimsUpdated(), p.superseded());
+        } catch (IllegalStateException e) {
+            System.err.println("Not published: " + e.getMessage());
+            System.exit(1);
+        } finally {
+            database.close();
+        }
+    }
+}

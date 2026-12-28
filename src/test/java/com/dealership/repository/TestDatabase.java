@@ -23,7 +23,7 @@ import java.sql.Statement;
  * and recreates {@value #NAME} and loads the schema and seed data into it. If no server is reachable,
  * {@link #skipReason()} explains why and tests should skip themselves.
  */
-final class TestDatabase {
+public final class TestDatabase {
 
     static final String NAME = "car_dealership_test";
 
@@ -39,7 +39,7 @@ final class TestDatabase {
     }
 
     /** Null if the test database is ready; otherwise why database tests should be skipped. */
-    static synchronized String skipReason() throws SQLException, IOException {
+    public static synchronized String skipReason() throws SQLException, IOException {
         if (!initialized) {
             initialized = true;
             create();
@@ -51,12 +51,37 @@ final class TestDatabase {
         return DriverManager.getConnection(url, user, password);
     }
 
-    static DataSource dataSource() {
+    public static DataSource dataSource() {
         PGSimpleDataSource dataSource = new PGSimpleDataSource();
         dataSource.setURL(url);
         dataSource.setUser(user);
         dataSource.setPassword(password);
         return dataSource;
+    }
+
+    /**
+     * A separate, empty database (schema only, no seed cars), dropped and recreated on every call. For tests that
+     * commit their own transactions, such as the importer's, so they never disturb the shared seed catalogue.
+     * Call {@link #skipReason()} first.
+     */
+    public static DataSource freshDatabase(String name) throws SQLException, IOException {
+        if (!name.matches("[a-z_]+")) {
+            throw new IllegalArgumentException("Database name must be lower-case letters and underscores: " + name);
+        }
+        String serverUrl = url.substring(0, url.length() - NAME.length());
+        try (Connection admin = DriverManager.getConnection(serverUrl + "postgres", user, password);
+             Statement stmt = admin.createStatement()) {
+            stmt.execute("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)");
+            stmt.execute("CREATE DATABASE " + name);
+        }
+        PGSimpleDataSource fresh = new PGSimpleDataSource();
+        fresh.setURL(serverUrl + name);
+        fresh.setUser(user);
+        fresh.setPassword(password);
+        try (Connection c = fresh.getConnection()) {
+            execute(c, "schema.sql");
+        }
+        return fresh;
     }
 
     /**

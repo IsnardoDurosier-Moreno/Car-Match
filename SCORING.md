@@ -142,10 +142,12 @@ use case score = (score(primary) × 1 + Σ score(secondary) × 0.5) / (1 + 0.5 �
 Each use case's own score is the plain average of its components (section 5).
 
 ### 4.6 RELIABILITY
-The car's `reliabilityScore` (0–100), unchanged. Reliability counts **only** here, not inside any use-case score.
+The car's `reliabilityScore` (1–100), unchanged. Reliability counts **only** here, not inside any use-case score.
+If the car has no approved score (NULL), RELIABILITY is left out of **that car's** match and the other weights are
+rescaled, the same way as a non-applicable criterion (section 3.2), and the explanation says so.
 
 ### 4.7 AFTERMARKET: `scoreAftermarket`
-The car's `aftermarketSupport` (0–100). If the primary use case is PROJECT, RACE, or SHOW_CAR it is multiplied by
+The car's `aftermarketSupport` (1–100); left out of that car's match when not assessed, like RELIABILITY. If the primary use case is PROJECT, RACE, or SHOW_CAR it is multiplied by
 1.15 (capped at 100).
 
 ## 5. Use-case scores
@@ -163,6 +165,8 @@ A "match/else" component scores the first number if the car is in the listed set
 | TOWING | cargo capacity scaled 3,000→12,000 lbs; body TRUCK/SUV 90, else 40; drivetrain 4WD/AWD 85, else 45 |
 | STORAGE | 100 − used market value scaled $3,000→$30,000; constant 60 |
 | HAULING | cargo capacity scaled 2,000→8,000 lbs; seats scaled 5→15; body VAN/MINIVAN/TRUCK/SUV 85, else 40 |
+
+If a car's aftermarket support is not assessed, PROJECT and SHOW_CAR average only their other components.
 
 Because "match" values are below 100, most use cases have a ceiling. For example, DAILY_DRIVING tops out at
 (100 + 70) / 2 = 85.
@@ -229,8 +233,9 @@ ratings budget 5, fuel 5, reliability 10, everything else 0.
 
 - **A car is a catalogue entry** (one trim of one model year), not a specific vehicle, so "new" means the model year
   is still sold new and prices are typical prices. See ARCHITECTURE.md, design note 11.
-- **Reliability, aftermarket support, and used market value are placeholder seed data** (`db/cars.csv`). Real sources
-  are chosen in Stage 5; until then these sub-scores are only as good as the seed values.
+- **Reliability, aftermarket support, and used market value are placeholder seed data** in the fixed test data
+  (`db/cars.csv`). Real catalogue scores come only from approved assessments ([CURATION.md](CURATION.md)); until a
+  car is assessed it has no score and the criterion is left out of its match.
 - **Cargo capacity stands in for towing capacity** in TOWING (there is no towing field).
 
 ## 10. Known limitations (candidates for Stage 9)

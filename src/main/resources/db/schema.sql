@@ -40,6 +40,14 @@ CREATE TABLE IF NOT EXISTS trims (
     body_style      VARCHAR(30) NOT NULL
                     CHECK (body_style IN ('SEDAN', 'HATCHBACK', 'COUPE', 'CONVERTIBLE', 'WAGON',
                                           'SUV', 'CROSSOVER', 'TRUCK', 'VAN', 'MINIVAN')),
+    -- NHTSA's model names for this trim's year; NULL = not mapped. The recalls and complaints endpoints accept
+    -- DIFFERENT names for the same car (2024 Civic: recalls 'CIVIC', complaints 'CIVIC SEDAN'), so each has its own.
+    -- Never derived from our model name (DATA_SOURCES.md).
+    nhtsa_recalls_model    VARCHAR(100),
+    nhtsa_complaints_model VARCHAR(100),
+    -- Where hand-curated values came from, and when they were checked (option A, DATA_SOURCES.md).
+    curation_sources TEXT,
+    curated_as_of   DATE,
     -- One row per trim of a model year, so re-seeding can't duplicate cars.
     UNIQUE (model_year_id, trim_name)
 );
@@ -49,7 +57,9 @@ CREATE TABLE IF NOT EXISTS car_specs (
     horsepower          INTEGER NOT NULL,
     mpg_city            INTEGER NOT NULL,
     mpg_highway         INTEGER NOT NULL,
-    reliability_score   INTEGER NOT NULL CHECK (reliability_score >= 0 AND reliability_score <= 100),
+    -- Published human-reviewed score, 1-100, copied here when an assessment is approved (CURATION.md).
+    -- NULL = not assessed yet: the criterion is left out of the match, never replaced by a placeholder.
+    reliability_score   INTEGER CHECK (reliability_score BETWEEN 1 AND 100),
     -- Values must match com.dealership.model.Drivetrain exactly.
     drivetrain          VARCHAR(10) NOT NULL
                         CHECK (drivetrain IN ('FWD', 'RWD', 'AWD', 'FOUR_WD')),
@@ -57,15 +67,70 @@ CREATE TABLE IF NOT EXISTS car_specs (
     -- Values must match com.dealership.model.Transmission exactly.
     transmission        VARCHAR(15) NOT NULL
                         CHECK (transmission IN ('MANUAL', 'AUTOMATIC', 'CVT', 'DCT')),
-    aftermarket_support INTEGER NOT NULL CHECK (aftermarket_support >= 0 AND aftermarket_support <= 100),
+    aftermarket_support INTEGER CHECK (aftermarket_support BETWEEN 1 AND 100),   -- same rules as reliability_score
     seating_capacity    INTEGER NOT NULL,
-    cargo_capacity_lbs  INTEGER NOT NULL DEFAULT 0
+    cargo_capacity_lbs  INTEGER NOT NULL DEFAULT 0,
+    towing_capacity_lbs INTEGER CHECK (towing_capacity_lbs >= 0)     -- curated; NULL = unknown
 );
 
 CREATE TABLE IF NOT EXISTS pricing (
     trim_id             INTEGER PRIMARY KEY REFERENCES trims(id),
     msrp                DECIMAL(12, 2) NOT NULL,
     used_market_value   DECIMAL(12, 2) NOT NULL
+);
+
+-- NHTSA recall or complaint count for one NHTSA model name and year. Written only from an HTTP 200 response:
+-- a failed request leaves the row absent (or unchanged), never zero. Complaint counts for different names overlap
+-- and are never added together; complaints are counted by distinct complaint number (DATA_SOURCES.md).
+CREATE TABLE IF NOT EXISTS nhtsa_counts (
+    make_id         INTEGER NOT NULL REFERENCES makes(id),
+    kind            VARCHAR(10) NOT NULL CHECK (kind IN ('RECALLS', 'COMPLAINTS')),
+    nhtsa_model     VARCHAR(100) NOT NULL,
+    model_year      INTEGER NOT NULL,
+    record_count    INTEGER NOT NULL CHECK (record_count >= 0),
+    fetched_at      TIMESTAMP NOT NULL,
+    PRIMARY KEY (make_id, kind, nhtsa_model, model_year)
+);
+
+-- Human-reviewed assessments (CURATION.md). The evidence and history behind a published score; approving one
+-- copies final_score into car_specs for the trims it covers (AssessmentPublisher).
+CREATE TABLE IF NOT EXISTS assessments (
+    id                  SERIAL PRIMARY KEY,
+    dimension           VARCHAR(20) NOT NULL CHECK (dimension IN ('RELIABILITY', 'AFTERMARKET')),
+    configuration       TEXT NOT NULL,          -- in words, e.g. '2016-2021 Honda Civic, 1.5L turbo, CVT'
+    proposed_score      INTEGER CHECK (proposed_score BETWEEN 1 AND 100),   -- from research; never published
+    final_score         INTEGER CHECK (final_score BETWEEN 1 AND 100),      -- the owner's decision
+    confidence          VARCHAR(10) CHECK (confidence IN ('LOW', 'MEDIUM', 'HIGH')),
+    summary             TEXT NOT NULL,
+    status              VARCHAR(12) NOT NULL
+                        CHECK (status IN ('DRAFT', 'PROPOSED', 'APPROVED', 'REJECTED', 'SUPERSEDED')),
+    methodology_version VARCHAR(20) NOT NULL,
+    prepared_by         VARCHAR(50) NOT NULL,   -- e.g. 'AI-assisted research', 'owner'
+    reviewed_at         DATE,
+    created_at          TIMESTAMP NOT NULL DEFAULT now(),
+    -- The database itself refuses an approval without a decision.
+    CHECK (status <> 'APPROVED'
+           OR (final_score IS NOT NULL AND confidence IS NOT NULL AND reviewed_at IS NOT NULL))
+);
+
+-- Which catalogue trims an assessment covers: one engine problem can span many trims and years.
+CREATE TABLE IF NOT EXISTS assessment_trims (
+    assessment_id   INTEGER NOT NULL REFERENCES assessments(id),
+    trim_id         INTEGER NOT NULL REFERENCES trims(id),
+    PRIMARY KEY (assessment_id, trim_id)
+);
+
+CREATE TABLE IF NOT EXISTS assessment_sources (
+    id              SERIAL PRIMARY KEY,
+    assessment_id   INTEGER NOT NULL REFERENCES assessments(id),
+    url             TEXT NOT NULL,
+    title           TEXT,
+    source_kind     VARCHAR(30) NOT NULL,   -- e.g. RECALL, TSB, FORUM, REDDIT, REPAIR_DATA, PARTS_RETAILER, MANUFACTURER
+    evidence_kind   VARCHAR(25) NOT NULL
+                    CHECK (evidence_kind IN ('VERIFIED_TECHNICAL', 'REPEATED_INDEPENDENT', 'ISOLATED',
+                                             'SPECULATION', 'DUPLICATE')),
+    accessed_on     DATE NOT NULL,
+    finding         TEXT NOT NULL           -- our own words, never copied text
 );
 
 CREATE INDEX IF NOT EXISTS idx_model_years_year ON model_years(year);

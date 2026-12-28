@@ -3,7 +3,7 @@
 ## Current status
 
 - **Stage:** 5 (Vehicle data import), in progress. Stages 0-4 complete.
-- **Branch:** `stage-5-data-sources` (Stage 4 PRs #13 and #14 merged)
+- **Branch:** `stage-5-importer` (PR 2, built on the draft PR 1 branch `stage-5-data-sources`)
 
 ## Stage progress
 
@@ -16,7 +16,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 2 | SQL and database design | **100%** (10 of 10) |
 | 3 | JDBC | **100%** (8 of 8) |
 | 4 | Backend architecture | **100%** (9 of 9) |
-| 5 | Vehicle data import (ETL) | **9%** (1 of 11) |
+| 5 | Vehicle data import (ETL) | **64%** (7 of 11) |
 | 6 | REST API (Spring Boot) | 0% |
 | 7 | Users and saved data | 0% |
 | 8 | Frontend | 0% |
@@ -78,13 +78,13 @@ for approval first), PR 3 = items 8-10.
 - [ ] 1. `DATA_SOURCES.md`: every source, its terms, limits, gaps; field-by-field table (drafted; stays open while
   fueleconomy.gov is unverified: HTTP 503 on 2026-12-27)
 - [x] 2. Sourcing decision (option A) and the trim-to-EPA-row mapping recorded
-- [ ] 3. Schema: curated fields with sources and dates, NHTSA mapping and counts, assessment records (EPA columns, fuel type and MPGe wait for verification)
-- [ ] 4. Importer (`etl`: extract -> transform -> load), raw files kept, run by command, never per user request
-- [ ] 5. Transform tests on saved sample responses (no network in tests)
-- [ ] 6. Load tests: importing twice gives the same database
-- [ ] 7. Import report: loaded, rejected with reasons, missing fields
+- [x] 3. Schema: curated fields with sources and dates, NHTSA mapping and counts, assessment records (EPA columns, fuel type and MPGe wait for verification)
+- [x] 4. Importer (`etl`: extract -> transform -> load), raw files kept, run by command, never per user request
+- [x] 5. Transform tests on saved sample responses (no network in tests)
+- [x] 6. Load tests: importing twice gives the same database
+- [x] 7. Import report: loaded, rejected with reasons, missing fields
 - [ ] 8. Issue #12 in scoring: EV efficiency not compared directly with gasoline MPG
-- [ ] 9. `cars.csv` stays fixed test data; imported data lives in the database
+- [x] 9. `cars.csv` stays fixed test data; imported data lives in the database (real rows go in `data/curated/cars.csv`)
 - [ ] 10. Docs: ARCHITECTURE (ETL flow), README (running an import), PROGRESS
 - [ ] 11. Curation methodology and rubrics approved by the owner (`CURATION.md`, drafted as proposals)
 
@@ -110,7 +110,9 @@ for approval first), PR 3 = items 8-10.
 | 2026-12-27 | **Vehicle data, option A:** free official sources (fueleconomy.gov, NHTSA) plus a hand-curated `curated.csv` for fields with no free source (MSRP, used value, horsepower, seats, cargo, towing, aftermarket, trim, body style), each row with `sources` and `as_of`. Commercial APIs rejected for now (cost, storage/display terms). |
 | 2026-12-27 | **Trims vs EPA rows:** a `Car` is a trim; fueleconomy.gov rows are powertrain variants. Each curated car names its EPA row (`epa_id`); no guessing when it is missing. NHTSA recall/complaint counts are stored raw; turning them into a reliability score needs a method (not in Stage 5). |
 | 2026-12-27 | **Reliability and aftermarket support are human-reviewed**, 1-100. AI may research and propose; the owner sets every final score. Proposed scores are never published. Scores describe a configuration, not an individual used vehicle. A car without an approved assessment has no score (the criterion is left out), not a placeholder. |
-| 2026-12-27 | **NHTSA responses:** only HTTP 200 is success (with or without records); 4xx/5xx/timeouts are failures and never become zero. NHTSA model names are mapped per car (`nhtsa_model`), never guessed; complaint counts overlap across names and are not added. |
+| 2026-12-27 | **NHTSA responses:** only HTTP 200 is success (with or without records); 4xx/5xx/timeouts are failures and never become zero. NHTSA model names are mapped per car, never guessed; complaint counts overlap across names and are not added. |
+| 2026-12-27 | **Two NHTSA names per car** (`nhtsa_recalls_model`, `nhtsa_complaints_model`) instead of the one `nhtsa_model` in the approved schema: the recall endpoint accepts `CIVIC` and rejects `CIVIC SEDAN` for 2024, the complaint endpoint the reverse. `nhtsa_counts` gains a `kind` column (RECALLS or COMPLAINTS). |
+| 2026-12-27 | **Published scores are copies.** `AssessmentPublisher` copies an approved assessment's final score into `car_specs` for its trims in one transaction; the app keeps reading one column. A NULL score means not assessed: the criterion is left out of that car's match. |
 | 2026-12-27 | **EPA data stays unverified** while fueleconomy.gov returns 503: no EPA columns, mappings, MPGe handling, or licence assumptions until read on the site. |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
@@ -493,3 +495,22 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
   independent, isolated, speculation, duplicate), proposed confidence levels and rubrics for the owner to approve,
   the assessment record, source-terms rules, configuration vs individual vehicle, intended architecture (no dashboard
   or automated research in Stage 5). Checklist item 11 added for the owner's approval.
+
+### 2026-12-27 (Stage 5 PR 2, branch `stage-5-importer`: items 3-7, 9)
+- Schema: `nhtsa_counts`, `assessments`, `assessment_trims`, `assessment_sources`; two NHTSA name columns and curation
+  `sources`/`as_of` on `trims`; nullable 1-100 scores and `towing_capacity_lbs` on `car_specs`. No EPA columns.
+- Core: `Car` scores are `Integer` (NULL = not assessed); the scorer leaves an unassessed criterion out of that car's
+  match; PROJECT/SHOW_CAR average their other parts; explanations gain notes ("not yet assessed").
+- New `etl` package: NHTSA client (only HTTP 200 counts; failures carry a reason and store nothing; raw successes
+  saved under `data/raw/nhtsa`, git-ignored), curated-file reader (every problem per row), loader (one transaction,
+  upserts, never touches scores), importer, report, publisher, and the `ImportMain` / `PublishAssessmentMain` commands.
+  `data/curated/cars.csv` ships with a header only: no invented rows. `sql/record_assessment.sql` template.
+- Live run against a throwaway database with 3 sample rows: 3 cars loaded; 3 NHTSA counts written (recalls CIVIC
+  2024 = 3; complaints CIVIC SEDAN = 135, CIVIC HATCHBACK = 144); 2 failures reported with nothing stored (recalls
+  `CIVIC SEDAN` HTTP 400; complaints `CIVIC` not in the index). Throwaway database dropped afterwards.
+- Mutation checks (each reverted): accepting HTTP 400 as success, loading without a transaction, publishing a
+  non-approved assessment, and reading NULL scores as 0 are each caught by tests.
+- Local `car_dealership` rebuilt with `reset.sql` + `schema.sql` + `load_seed.sql`; demo checked on PostgreSQL.
+- `mvn clean test`: **258 tests, 0 failures, 0 errors, 0 skipped**.
+- Still open: item 1 (fueleconomy.gov unverified), item 8 (MPGe, needs EPA data), item 10 (final docs), item 11
+  (owner approves rubrics; no scores are entered before that).
