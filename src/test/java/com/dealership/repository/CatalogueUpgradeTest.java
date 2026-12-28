@@ -30,7 +30,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 /**
  * Migration V2 (catalogue configurations) on a database that already holds data: built at V1, loaded with the 44
  * fixture cars the way V1 loaded them, then migrated. Every car must come out identical, every stored value in its new
- * place, and every assessment link kept. Skipped without PostgreSQL.
+ * place, and every assessment link kept. Stops at V2: V3 refuses the old-format assessment seeded here, which
+ * AssessmentRecordsUpgradeTest covers. Skipped without PostgreSQL.
  */
 class CatalogueUpgradeTest {
 
@@ -107,7 +108,7 @@ class CatalogueUpgradeTest {
         List<String> before = rows(V1_SNAPSHOT);
         assertEquals(44, before.size(), "all 44 fixture cars loaded at V1");
 
-        assertEquals(1, new DatabaseMigrations(db).migrate(), "V2 applied");
+        assertEquals(1, migrateToV2(), "V2 applied");
 
         assertEquals(before, rows(V2_SNAPSHOT));
         assertTrue(before.get(0).contains("CIVIC SEDAN") && before.get(0).endsWith("|7"), before.get(0));
@@ -115,7 +116,7 @@ class CatalogueUpgradeTest {
 
     @Test
     void theAppReadsTheSameCarsAsTheFixtureFileAfterTheMigration() throws Exception {
-        new DatabaseMigrations(db).migrate();
+        migrateToV2();
 
         List<String> expected = new InMemoryCarRepository().findAll().stream().map(CatalogueUpgradeTest::describe)
                 .toList();
@@ -126,7 +127,7 @@ class CatalogueUpgradeTest {
 
     @Test
     void eachTrimBecomesOneConfigurationWithAnUnknownEngine() throws Exception {
-        new DatabaseMigrations(db).migrate();
+        migrateToV2();
 
         assertEquals(List.of("44|44|44|0|0"), rows("""
                 SELECT (SELECT count(*) FROM trims), (SELECT count(*) FROM configurations),
@@ -148,12 +149,18 @@ class CatalogueUpgradeTest {
         }
         List<String> before = rows(V1_SNAPSHOT);
 
-        RuntimeException e = assertThrows(RuntimeException.class, () -> new DatabaseMigrations(db).migrate());
+        RuntimeException e = assertThrows(RuntimeException.class, () -> migrateToV2());
         assertTrue(e.getMessage().contains("V2 refused: trims without car_specs or pricing: c999"), e.getMessage());
 
         assertEquals(before, rows(V1_SNAPSHOT), "still V1, data untouched");
         assertTrue(columnExists("trims", "public_id"));
         assertFalse(tableExists("configurations"));
+    }
+
+    /** Applies V2 and nothing later; returns how many migrations ran. */
+    private int migrateToV2() {
+        return Flyway.configure().dataSource(db).locations(DatabaseMigrations.LOCATION).target("2").load().migrate()
+                .migrationsExecuted;
     }
 
     /** The fixtures loaded the way V1 loaded them: staging table, COPY, then the frozen V1 normalization script. */
