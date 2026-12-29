@@ -90,6 +90,10 @@ Entry points: `Main` (console demo, no Spring), `CarDealershipApplication` (Spri
 16. **Applicability belongs to the preferences.** `UserPreferences.applicableCriteria()` decides which criteria
     count, from the preferences alone. The scorer uses it for weighting, and `build()` uses it to reject a user who
     explicitly rated every criterion that counts as 0 (an explicit 0 is never replaced by a default).
+17. **Missing MPG is NULL, and NULL means "not assessed" (V5).** Like a missing score (decision 15), MPG is an
+    `Integer` from the database to the API, never 0 and never estimated. A car without verified gasoline MPG has
+    FUEL_ECONOMY not assessed; a required minimum MPG excludes it, with the reason `FUEL_ECONOMY_NOT_VERIFIED`
+    (SCORING.md sections 2 and 4.2).
 
 ## Database (PostgreSQL)
 
@@ -314,6 +318,15 @@ fuel_economy_suspensions (one of: source, record, mapping)       fuel_economy_ev
 - **Selection** (OWNER): `select_fuel_economy_mapping(mapping)` copies the record's city and highway MPG exactly (BEV
   and PHEV: NULL). `clear_fuel_economy_selection` and `withdraw_fuel_economy_mapping` leave the configuration not
   assessed; nothing is chosen in its place.
+- **Official combined MPG** is a `fuel_economy_values` row (measure `GASOLINE_MPG`, cycle `COMBINED`) of the selected
+  record. It is not copied into `car_specs`: `JdbcCarRepository` reads it from the record (`mpg_combined_official`),
+  and the API shows it as `mpgCombined` (nullable). Scoring and the minimum-MPG filter use only `mpgAverage`, the
+  average of city and highway, so the two are never confused (SCORING.md section 2).
+- **BEVs and PHEVs (option A).** Their `car_specs` MPG is always NULL, so the fuel-efficiency criterion is not
+  assessed: no demonstrated points, never a 0, lower coverage (SCORING.md sections 4.2 and 6.1). Their electric
+  measures (MPGe, kWh/100 mi, ranges) are stored in `fuel_economy_values` as separate measures, never compared with
+  MPG and not scored. A PHEV's gasoline-mode MPG is never published as its MPG. A separate electric-efficiency
+  criterion (option B) would be future work; annual energy cost (option C) is not approved.
 - **Suspensions** (OWNER, with a reason kind and a reason): `suspend_fuel_economy('SOURCE' | 'RECORD' | 'MAPPING', id,
   ...)` clears every selection it reaches and returns their public ids; there is no automatic fallback.
   `lift_fuel_economy_suspension` republishes nothing; lifting one while a Trends fallback is selected must switch
@@ -534,6 +547,10 @@ not counted twice. A null criterion passed to `importance()` is a programming er
 
 ## Open questions
 
-- How should electric vehicles' MPGe be compared with gasoline MPG? (Issue #12; Stage 5 item 8, waits for EPA data)
-- Where vehicle data comes from, and the trim-to-EPA-row mapping: see [DATA_SOURCES.md](DATA_SOURCES.md).
+- ~~How should electric vehicles' MPGe be compared with gasoline MPG?~~ Resolved (issue #12): it never is. Option A
+  was approved on 2026-12-28 and implemented in V5 (PR #22): BEVs and PHEVs have fuel efficiency not assessed (see
+  "Fuel-economy provenance (V5)").
+- Where vehicle data comes from, and the trim-to-EPA-row mapping: see [DATA_SOURCES.md](DATA_SOURCES.md) and, for
+  fuel economy, [FUEL_ECONOMY_DATA_SOURCES.md](FUEL_ECONOMY_DATA_SOURCES.md). Licensing and redistribution of EPA and
+  fueleconomy.gov data are unresolved, so no source can be used in the REAL catalogue yet.
 - ~~Should hard filters move into SQL `WHERE` clauses for scalability?~~ Done in Stage 3 (`findMatching`).

@@ -3,7 +3,8 @@
 ## Current status
 
 - **Stage:** 5 (Vehicle data import), in progress. Stages 0-4 complete.
-- **Branch:** `stage-5-catalogue-configurations` (assessment design PR 2: catalogue configurations, separate databases)
+- **Branch:** `stage-5-fuel-economy-research` (fuel economy research document, and documentation brought up to date
+  with V5 after PR #22; documentation only). Next: PR B, the fuel-economy importer (to be designed and authorized).
 
 ## Stage progress
 
@@ -16,7 +17,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 2 | SQL and database design | **100%** (10 of 10) |
 | 3 | JDBC | **100%** (8 of 8) |
 | 4 | Backend architecture | **100%** (9 of 9) |
-| 5 | Vehicle data import (ETL) | **67%** (10 of 15) |
+| 5 | Vehicle data import (ETL) | **73%** (11 of 15) |
 | 6 | REST API (Spring Boot) | 0% |
 | 7 | Users and saved data | 0% |
 | 8 | Frontend | 0% |
@@ -76,14 +77,17 @@ Work order: PR 1 = items 1-5 (plain Java), PR 2 = items 6-9 (API error handling)
 Work order: PR 1 = items 1-2 and 11 (research, draft), PR 2 = items 3-7 (schema and importer; the schema is presented
 for approval first), PR 3 = items 8-10.
 - [ ] 1. `DATA_SOURCES.md`: every source, its terms, limits, gaps; field-by-field table (drafted; stays open while
-  fueleconomy.gov is unverified: HTTP 503 on 2026-12-27)
+  fueleconomy.gov is unverified: HTTP 503 on 2026-12-27). Fuel economy research: `FUEL_ECONOMY_DATA_SOURCES.md`
+  (2026-12-28; still 503, so the live site is still unverified)
 - [x] 2. Sourcing decision (option A) and the trim-to-EPA-row mapping recorded
 - [x] 3. Schema: curated fields with sources and dates, NHTSA mapping and counts, assessment records (EPA columns, fuel type and MPGe wait for verification)
 - [x] 4. Importer (`etl`: extract -> transform -> load), raw files kept, run by command, never per user request
 - [x] 5. Transform tests on saved sample responses (no network in tests)
 - [x] 6. Load tests: importing twice gives the same database
 - [x] 7. Import report: loaded, rejected with reasons, missing fields
-- [ ] 8. Issue #12 in scoring: EV efficiency not compared directly with gasoline MPG
+- [ ] 8. Issue #12 in scoring: EV efficiency not compared directly with gasoline MPG (owner decisions 2026-12-28:
+  separate EV and PHEV measures, MPGe never compared with MPG; **option A approved**: EVs and PHEVs unassessed for
+  fuel efficiency; implemented in V5, PR A, merged as #22 on 2026-12-29; left unticked for the owner to confirm)
 - [x] 9. `cars.csv` stays fixed test data; imported data lives in the database (real rows go in `data/curated/cars.csv`)
 - [ ] 10. Docs: ARCHITECTURE (ETL flow), README (running an import), PROGRESS
 - [ ] 11. Curation methodology and rubrics approved by the owner (`CURATION.md`, drafted as proposals)
@@ -143,6 +147,9 @@ Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; 
 | 2026-12-28 | **PR 3b decisions (owner):** (1) the overall LOW / MEDIUM / HIGH confidence label is **kept**, assigned by hand alongside the six factors, always with written reasoning, never calculated by a formula. (2) Transmission codes are **preferred, not universally required**: a type without a code only when it sufficiently identifies the relevant variant, with a written justification; genuinely unknown = UNKNOWN; NULL or missing is never ANY; several transmission variants need a justification of why the evidence applies across them; reliability evidence is never applied across materially different transmission configurations without supporting evidence. (3) The owner's CURATION.md line-wrap edits are preserved (committed unchanged before the rewrite). (4) PR 3b authorized; the eight aftermarket areas stay, with no weights; no real scores; rubrics not finalized. |
 | 2026-12-28 | **V4 implementation choices (for the owner's review):** an owner who changes the confidence label on approval must write why (the approval note); a POSITIVE conclusion needs, per covered configuration, counting evidence with basis REPORTED (searches alone are an absence of reported problems); per-configuration DIRECT evidence is how "not applied across variants without supporting evidence" is enforced; a score without an assessment is allowed only while the fixture loader runs in DEMO or TEST (`allow_fixture_scores`); the consistency check also lists approved assessments not yet published; withdrawal needs a reason; publishing re-validates against the current catalogue. Not enforced (no rule exists): that at least one area is assessed. |
 | 2026-12-28 | **V3 implementation choices:** old assessment rows are refused, not converted (none existed); `assessment_configurations` stays as the explicit coverage list, which the scope describes and PR 3b checks; the actor is passed with transaction-local settings (`assessment_act_as`); sources are shared rows, frozen once submitted research uses them; each RETURNED assessment can be revised once; nothing is ever deleted (an abandoned draft stays a DRAFT). |
+| 2026-12-28 | **Fuel economy sources (owner, after reviewing `FUEL_ECONOMY_DATA_SOURCES.md`):** (1) the archived 2026-11-29 fueleconomy.gov `vehicles.csv` (Wayback) is approved for development, testing and validation only. Keep its archived URL, retrieval date and SHA-256; call it an archived snapshot, never current or necessarily final; not a permanent production source until licensing and redistribution are verified. (2) EPA Automotive Trends is a restricted fallback: only for model years EPA calls final, confident configuration matches, values labelled original-sticker with source and limits; never silently mixed with revised fueleconomy.gov values; unmatched configurations stay unassessed. (3) EV and PHEV efficiency is not forced into the gasoline MPG criterion; gasoline/hybrid MPG, EV MPGe and kWh/100 mi, PHEV electric MPGe, electric range, gasoline-mode MPG and combined values stay distinct; MPGe is never compared directly with MPG; scoring unchanged for now. (4) Combined MPG approved as a nullable attribute when implementation is authorized; city and highway stay; the official combined value is preferred over a calculated one. |
+| 2026-12-28 | **EV/PHEV fuel efficiency, option A (owner, after reviewing sections 9 and 12):** gasoline vehicles and conventional hybrids keep the existing MPG criterion; battery EVs and plug-in hybrids have the fuel-efficiency criterion unassessed (no demonstrated points, never 0; demonstrated match, potential match and coverage behave as for any unassessed criterion). Option B (separate electric-efficiency criterion) is a possible future enhancement; option C (annual energy cost) is not approved. Separate fields are kept for gasoline-mode MPG, electric-mode MPGe, kWh/100 mi, city/highway/combined where available, electric range, total range and composite MPGe; PHEV measures are never collapsed into one field. Fuel efficiency is powertrain-dependent: the data design must not lock CarMatch into a gasoline-only representation. Licensing and redistribution stay unresolved; no production or commercial use is authorized on the current evidence; unexplained source mismatches are preserved, not settled by picking a source; EPA and fueleconomy.gov identifiers are not assumed stable without verification. No implementation is authorized by this decision. |
+| 2026-12-28 | **Fuel economy implementation rules (owner, after reviewing the dependencies):** (1) minimum MPG requirement: known MPG meeting it passes, known MPG below it fails, unknown or unassessed MPG does not qualify and the car is excluded; never zero or estimated MPG; the exclusion is explained ("required efficiency could not be verified"); MPGe never compared with MPG; PHEV gasoline-mode MPG never treated as overall PHEV efficiency. (2) Official combined MPG is stored (as approved) but scoring does not change: the derived city/highway average stays until a scoring change is separately approved; the official value stays distinguishable from the calculated average. (3) The data model distinguishes gasoline, conventional hybrid, battery electric and plug-in hybrid, classified from verified source data, never model names; powertrain-specific measurements and provenance stay separate; conflicting source values stay traceable, never silently overwritten. Schema and migration design proposed in `FUEL_ECONOMY_DATA_SOURCES.md` section 15; not authorized. |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -678,3 +685,82 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
   `car_dealership_demo` DEMO, 44 cars, score total 6364 unchanged; check consistent. `recreate-demo` with the new
   loader gives the same cars; the demo prints the same 201 lines on PostgreSQL as in memory.
 - `mvn clean test`: **356 tests, 0 failures, 0 errors, 0 skipped** (330 before).
+
+### 2026-12-28 (fuel economy research, branch `stage-5-fuel-economy-research`: item 1, documentation only)
+- fueleconomy.gov still answers 503 on every path, including the static bulk files, so the outage is the whole site,
+  not single endpoints. EPA's own pages and files answer 200.
+- `FUEL_ECONOMY_DATA_SOURCES.md` compares five sources:
+  - EPA Test Car List: unadjusted lab results.
+  - fueleconomy.gov bulk files and API.
+  - EPA Automotive Trends: sticker values, MY2024 only, original not revised.
+  - EPA Fuel Economy Guide page: MY1978-2001 only.
+  - EPA Annual Certification Data: test groups, no fuel economy.
+  It also covers the archived MY2026 Guide's EV and PHEV sheets, cross-checks (Trends against the archived
+  `vehicles.csv`: 1,227 of 1,277 MY2024 values match), licensing, and the mapping to configurations.
+- Owner decisions recorded (decisions table). Provenance of the approved archived snapshot (URLs, snapshot time,
+  SHA-256) is in the document's section 6.
+- Licensing: EPA allows free non-commercial use of its documents and does not grant commercial use. fueleconomy.gov's
+  own disclaimer, read only in an archived copy, says it will not assert its rights and requests a credit line; not a
+  formal licence. The Internet Archive's terms could not be read. Production use, redistribution and commercial use
+  stay unresolved.
+- Unchanged: schema, importer, recommendation engine, application code. Item 1 stays open until the live site can be
+  read. No tests run (documentation only).
+- Second review (owner, same day): EV/PHEV option A approved (decisions table). Option B is future work; option C is
+  not approved. Licensing, source mismatches and identifier stability stay explicitly unresolved.
+  `FUEL_ECONOMY_DATA_SOURCES.md` records this as decisions 5 and 6 (sections 2, 9, 11 and 12) and lists the
+  implementation dependencies in a new section 14:
+  - MPG that can be missing (today `INTEGER NOT NULL` and `int` throughout).
+  - A powertrain kind per configuration.
+  - Every MPG reader treating missing as unassessed.
+  - A decision on `requiredMinMpg` for unassessed cars.
+  - The Tesla fixture's MPGe.
+  - `getMpgCombined()` being a plain average, not EPA's combined value.
+  Nothing implemented.
+- Third review (owner, same day): the minimum-MPG rule, combined MPG as storage only (scoring unchanged), and the
+  powertrain architecture are recorded (decisions table; the document's decisions 7-9).
+  `FUEL_ECONOMY_DATA_SOURCES.md` section 15 proposes, for review:
+  - a V5 schema: sources, records, per-measure values, explicit configuration links, `configurations.powertrain`
+    with its evidence record, nullable MPG, official combined MPG;
+  - the Java, scorer, filter, API and Tesla-fixture changes;
+  - migration risks and a PR split.
+  Not authorized; nothing implemented.
+- Stage 5 table row corrected from 67% (10 of 15) to 73% (11 of 15). Item 15 was ticked in `6b1dec7` (PR 3b, merged
+  as #21), but that commit did not update the row, which was last changed in `1afd0e9` (PR 2). This research
+  completed no checklist item; item 1 stays open until fueleconomy.gov can be read live.
+- Later on 2026-12-29 the section 15 design was approved and implemented as PR A (next entry); the "not authorized"
+  notes above describe the state on 2026-12-28.
+
+### 2026-12-29 (fuel-economy PR A merged as #22; local databases at V5; docs brought up to date)
+- PR A (`5d357f7` golden-score baseline, `f7746a6` V5 and application changes), merged as #22:
+  - `V5__powertrain_fuel_economy.sql`: permanent source data (sources, source years, records, values), powertrain
+    claim, mappings (RESEARCHER or OWNER proposes, OWNER decides), suspensions, append-only `fuel_economy_events`,
+    `fuel_economy_problems(configuration)`, nullable MPG naming its mapping, and the `carmatch_app` role. It refuses a
+    REAL catalogue that already has MPG.
+  - Application: MPG is `Integer` throughout; option A; a required minimum MPG excludes unknown MPG
+    (`FUEL_ECONOMY_NOT_VERIFIED`); the API's `mpgAverage` and the official, nullable `mpgCombined` (a breaking change,
+    documented in README); the Tesla fixture's 132 MPGe removed from its MPG.
+  - Tests: 450 (356 before). Golden scores unchanged for every car with MPG.
+  - The owner's 2026-12-29 decisions behind it are cited in the V5 header, SCORING.md (sections 4.2 and 5) and code
+    comments. They are not yet in the decisions table above.
+- Local databases: backed up (`backups/car_dealership{,_demo}-2026-12-29-before-v5.dump`; each restored into a
+  `_test` copy with identical row counts in every table), then migrated with `DatabaseMain migrate` and
+  `migrate --demo`:
+  - `car_dealership`: REAL, V5, still empty.
+  - `car_dealership_demo`: DEMO, V5; 44 cars, with MPG on all 44 car_specs rows.
+  - `validate` passes on both.
+- This branch: the uncommitted research was saved
+  (`backups/research-2026-12-29-before-master-merge/`, plus the branch
+  `backup/stage-5-fuel-economy-research-2026-12-29`). Master was merged in as a fast-forward with no conflicts, and
+  the research diff came through byte for byte.
+  - `mvn clean test`: 450 tests, 0 failures, 0 errors, 0 skipped.
+  - `Main` with `REPOSITORY_TYPE=jdbc` on the V5 demo database prints output identical to the in-memory run, apart
+    from the data-source line.
+- Docs:
+  - ARCHITECTURE.md:
+    - decision 17 (missing MPG is NULL);
+    - official combined MPG and BEV/PHEV treatment under option A in the V5 section;
+    - the MPGe open question marked resolved, with links to `FUEL_ECONOMY_DATA_SOURCES.md`.
+  - `FUEL_ECONOMY_DATA_SOURCES.md`, committed for the first time (V5 cites it): status line and section 15 updated
+    to say what PR A implemented.
+  - DATA_SOURCES.md: a note on V5.
+  - Item 8 left unticked for the owner.
