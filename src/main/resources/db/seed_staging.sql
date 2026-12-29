@@ -13,8 +13,8 @@ CREATE TEMP TABLE IF NOT EXISTS car_seed (
     msrp                    DECIMAL(12, 2) NOT NULL,
     used_market_value       DECIMAL(12, 2) NOT NULL,
     horsepower              INTEGER NOT NULL,
-    mpg_city                INTEGER NOT NULL,
-    mpg_highway             INTEGER NOT NULL,
+    mpg_city                INTEGER,            -- empty in the CSV = not assessed (V5)
+    mpg_highway             INTEGER,
     reliability_score       INTEGER NOT NULL,
     drivetrain              TEXT NOT NULL,
     engine_cylinders        INTEGER NOT NULL,

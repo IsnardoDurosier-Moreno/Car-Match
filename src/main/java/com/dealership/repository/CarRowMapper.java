@@ -3,17 +3,36 @@ package com.dealership.repository;
 import com.dealership.model.BodyStyle;
 import com.dealership.model.Car;
 import com.dealership.model.Drivetrain;
+import com.dealership.model.FuelEconomyProvenance;
+import com.dealership.model.Powertrain;
 import com.dealership.model.Transmission;
 
-//import java.math.BigDecimal;
+import java.math.BigDecimal;
+import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.OffsetDateTime;
 
 public class CarRowMapper {
 
+    /**
+     * One car from a {@link JdbcCarRepository} row.
+     *
+     * @throws RepositoryException if the database's own fuel-economy check ({@code fuel_economy_problems}) reports a
+     *                             problem for the row, for example REAL catalogue MPG without an approved source
+     *                             record. The database refuses to store such a row, so this means its guards were
+     *                             bypassed; the car is refused rather than scored.
+     */
     public Car mapRow(ResultSet rs) throws SQLException {
+        String publicId = rs.getString("public_id");
+        String problems = rs.getString("fe_problems");
+        if (problems != null && !problems.isEmpty()) {
+            throw new RepositoryException("Refusing to read car " + publicId + ": its fuel economy fails the "
+                    + "database's check (" + problems + ")", null);
+        }
+        String powertrain = rs.getString("fe_powertrain");
         return new Car(
-                rs.getString("public_id"),
+                publicId,
                 rs.getString("make_name"),
                 rs.getString("model_name"),
                 rs.getString("trim_name"),
@@ -22,8 +41,8 @@ public class CarRowMapper {
                 rs.getBigDecimal("msrp"),
                 rs.getBigDecimal("used_market_value"),
                 rs.getInt("horsepower"),
-                rs.getInt("mpg_city"),
-                rs.getInt("mpg_highway"),
+                rs.getObject("mpg_city", Integer.class),      // getInt would turn NULL (not assessed) into 0
+                rs.getObject("mpg_highway", Integer.class),
                 rs.getObject("reliability_score", Integer.class),   // getInt would turn NULL into 0
                 Drivetrain.valueOf(rs.getString("drivetrain")),
                 rs.getInt("engine_cylinders"),
@@ -31,6 +50,37 @@ public class CarRowMapper {
                 rs.getObject("aftermarket_support", Integer.class),   // getInt would turn NULL into 0
                 rs.getBoolean("discontinued"),
                 rs.getInt("cargo_capacity_lbs"),
-                rs.getInt("seating_capacity"));
+                rs.getInt("seating_capacity"),
+                powertrain == null ? null : Powertrain.valueOf(powertrain),
+                wholeNumber(rs.getBigDecimal("mpg_combined_official"), publicId),
+                provenance(rs));
+    }
+
+    /** Exact: a label figure with a fraction is refused, never rounded (the database also refuses to store one). */
+    private static Integer wholeNumber(BigDecimal value, String publicId) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return value.intValueExact();
+        } catch (ArithmeticException e) {
+            throw new RepositoryException("Car " + publicId + ": official combined MPG " + value
+                    + " is not a whole number; refusing to round it", e);
+        }
+    }
+
+    private static FuelEconomyProvenance provenance(ResultSet rs) throws SQLException {
+        String sourceKind = rs.getString("fe_source_kind");
+        if (sourceKind == null) {
+            return null;
+        }
+        Date stated = rs.getDate("fe_source_stated_date");
+        return new FuelEconomyProvenance(
+                sourceKind,
+                rs.getString("fe_value_kind"),
+                rs.getString("fe_year_status"),
+                stated == null ? null : stated.toLocalDate(),
+                rs.getObject("fe_retrieved_at", OffsetDateTime.class),
+                rs.getObject("fe_snapshot_at", OffsetDateTime.class));
     }
 }

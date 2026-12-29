@@ -43,6 +43,8 @@ public class AppConfig {
      * the app (Stage 5 exception to "Spring waits for Stage 6"; see ARCHITECTURE.md, Migrations).
      */
     private DataSource checkedDataSource(String jdbcUrl, String username, String password) {
+        // Checked with an owner connection first: the application role can't read a database that isn't at V5.
+        new DatabaseMigrations(DatabaseConfig.ownerDataSource(jdbcUrl, username, password)).requireUpToDate();
         HikariDataSource dataSource = createDataSource(jdbcUrl, username, password);
         try {
             new DatabaseMigrations(dataSource).requireUpToDate();
@@ -61,6 +63,7 @@ public class AppConfig {
         config.setPassword(password);
         config.setMaximumPoolSize(10);
         config.setPoolName("car-dealership-pool");
+        config.setConnectionInitSql(DatabaseConfig.SET_APPLICATION_ROLE);   // statements run as the application role
         return new HikariDataSource(config);
     }
 }

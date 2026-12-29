@@ -29,7 +29,7 @@ class ScoreBreakdownTest {
         scorer = new RecommendationScorer(2026); // 2024 cars are used -> priced at used value
     }
 
-    // 2024 Civic, used price $22,000, 37 mpg combined, 158 hp, reliability 88, FWD/CVT.
+    // 2024 Civic, used price $22,000, 37 mpg (city/highway average), 158 hp, reliability 88, FWD/CVT.
     private Car civic() {
         return new Car("c-breakdown", "Honda", "Civic", "Base", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),

@@ -188,6 +188,24 @@ DRAFT --submit--> PROPOSED --owner--> APPROVED --owner--> SUPERSEDED (by a publi
 
 - **Consistency check:** lists every published score that no longer matches its record (for example, the catalogue's engine for a configuration changed after the approval), every score without an assessment outside the demo, and every approved assessment not published for a configuration it covers.
 
+## Fuel economy: claims, mappings and selection (V5)
+
+Fuel-economy figures are not scored by hand: they are copied from an EPA source record. What is curated is which record describes which configuration. The database enforces every rule below (see [ARCHITECTURE.md](ARCHITECTURE.md), Fuel-economy provenance). Until licensing is resolved, sources are development-only and exist only in DEMO and TEST catalogues; the REAL catalogue's MPG stays "not assessed".
+
+1. **Powertrain claim** (owner only): `SELECT set_powertrain_claim(configuration id, 'GASOLINE' | 'CONVENTIONAL_HYBRID' | 'BEV' | 'PHEV', document, field and quoted value, applicability);` The evidence is the manufacturer document's title and URL (or an identifiable reference), the exact specification field with its quoted value, and the model year and configuration it applies to. Never a model or trim name, and never the cylinder count. The claim is curated evidence: it is not published or scored, and the selected record stays the authority for the published powertrain.
+
+2. **Propose a mapping** (researcher or owner): `SELECT propose_fuel_economy_mapping(configuration id, record id, trim coverage note, engine note [, drivetrain resolution, transmission resolution]);` The notes are evidence for the owner, not an approval. When the record leaves the drivetrain or transmission ambiguous (for example "4-Wheel or All-Wheel Drive"), the matching resolution says how it was settled; when the record states it, no resolution is allowed and it must match.
+
+3. **Decide** (owner only, with a note): `approve_fuel_economy_mapping(mapping, note)` or `reject_fuel_economy_mapping(mapping, note)`. Approval is refused unless the record's model year, drivetrain, transmission and cylinder count fit the configuration and its powertrain matches the claim.
+
+4. **Select** (owner only): `SELECT select_fuel_economy_mapping(mapping);` copies the record's city and highway MPG exactly (a BEV or PHEV publishes none). Prefer an eligible fueleconomy.gov mapping; EPA Trends is a fallback, allowed only when no fueleconomy.gov mapping is eligible, and only for FINAL model years with original sticker values. Records from a PRELIMINARY year may be selected in DEMO and TEST; the status stays visible and never becomes FINAL. Differences between researched sources are kept (`SELECT * FROM fuel_economy_differences`).
+
+5. **Clear or withdraw** (owner only, withdrawal with a reason): `clear_fuel_economy_selection(configuration)` or `withdraw_fuel_economy_mapping(mapping, reason)`. The configuration's fuel economy becomes "not assessed"; nothing else is chosen.
+
+6. **Suspend** (owner only, with a reason kind and a reason): `SELECT suspend_fuel_economy('SOURCE' | 'RECORD' | 'MAPPING', id, 'SOURCE_CORRECTION' | 'CONFIGURATION_MISMATCH' | 'RELIABILITY_CONCERN', reason);` for a source correction, a discovered mismatch or a reliability concern. It clears every selection it reaches and lists them; the source data and its history stay as they were. After investigating, the owner deliberately selects a replacement (or none). `lift_fuel_economy_suspension(suspension, reason)` republishes nothing.
+
+Every step runs in one transaction after `SELECT assessment_act_as('OWNER' | 'RESEARCHER', name, note);`, and every step is recorded in `fuel_economy_events`.
+
 ## Using sources
 
 - Use an official API where one exists, under its terms (NHTSA's open-data APIs are used this way).

@@ -116,18 +116,19 @@ ORDER BY pct_value_lost DESC, make, model
 LIMIT 5;
 
 
--- Q8. Best combined fuel economy in each body style (one winner per style).
+-- Q8. Best average fuel economy in each body style (one winner per style).
 -- Concept: window function. ROW_NUMBER() OVER (PARTITION BY ... ORDER BY ...) numbers rows within
 -- each group without collapsing them like GROUP BY does; the outer query keeps rank 1.
 -- A CTE (WITH ...) names an intermediate result so the query reads top to bottom.
--- Combined MPG uses the same integer formula as Car.getMpgCombined: (city + highway) / 2.
--- Data problem this exposes: the SEDAN winner is the Tesla Model 3 at "132 mpg". That is MPGe (an
--- electric efficiency rating), not miles per gallon: mixed units in one column (issue #12, Stage 5).
--- The app never shows Teslas (dealership policy), but raw SQL sees the data as it is.
+-- The MPG here is the average of the city and highway ratings, the same integer formula as Car.getMpgAverage:
+-- (city + highway) / 2. It is not EPA's official combined MPG, which comes only from a selected source record
+-- (V5; see ARCHITECTURE.md). MPG can be missing since V5 (NULL = not assessed): the Tesla Model 3's old
+-- "132 mpg" was MPGe, so the fixtures now leave it empty. Missing MPG is never ranked (a DESC sort would put
+-- NULL first), so the WHERE clause keeps only cars with MPG.
 -- expect: 9 rows
 WITH ranked AS (
     SELECT t.body_style, mk.name AS make, m.name AS model, my.year,
-           (cs.mpg_city + cs.mpg_highway) / 2 AS mpg_combined,
+           (cs.mpg_city + cs.mpg_highway) / 2 AS mpg_average,
            ROW_NUMBER() OVER (PARTITION BY t.body_style
                               ORDER BY (cs.mpg_city + cs.mpg_highway) / 2 DESC, mk.name, m.name) AS rank_in_style
     FROM configurations c
@@ -136,11 +137,12 @@ WITH ranked AS (
     JOIN models m       ON my.model_id = m.id
     JOIN makes mk       ON m.make_id = mk.id
     JOIN car_specs cs   ON cs.configuration_id = c.id
+    WHERE cs.mpg_city IS NOT NULL AND cs.mpg_highway IS NOT NULL
 )
-SELECT body_style, make, model, year, mpg_combined
+SELECT body_style, make, model, year, mpg_average
 FROM ranked
 WHERE rank_in_style = 1
-ORDER BY mpg_combined DESC, body_style;
+ORDER BY mpg_average DESC, body_style;
 
 
 -- Q9. Cars priced below their own make's average used price.
@@ -206,15 +208,15 @@ ORDER BY MIN(p.used_market_value);
 
 
 -- Q12. Preview of Stage 3: apply a user's requirements in SQL instead of in Java.
--- A sample user: budget up to $30,000, sedan/hatchback/SUV, at least 30 combined mpg, and the
--- dealership policy (never Tesla). Price uses the app's one price rule: MSRP if the model year is
--- this year or later (still sold new), otherwise the used value.
+-- A sample user: budget up to $30,000, sedan/hatchback/SUV, at least 30 mpg (average of city and
+-- highway ratings; missing MPG never qualifies), and the dealership policy (never Tesla). Price uses the
+-- app's one price rule: MSRP if the model year is this year or later (still sold new), otherwise the used value.
 -- Concept: everything CarFilter does in Java can be a WHERE clause, so the database returns only
 -- matching cars. Stage 3 turns this into a parameterized query (values passed safely, not typed in).
 -- The count depends on the current year (2026: 9 rows, from a $6,000 2014 Focus to a $28,000 RAV4),
 -- so it has no "expect" line.
 SELECT mk.name AS make, m.name AS model, my.year, t.trim_name AS trim, t.body_style,
-       (cs.mpg_city + cs.mpg_highway) / 2 AS mpg_combined,
+       (cs.mpg_city + cs.mpg_highway) / 2 AS mpg_average,
        CASE WHEN my.year >= EXTRACT(YEAR FROM CURRENT_DATE) THEN p.msrp ELSE p.used_market_value END
            AS effective_price
 FROM configurations c
@@ -226,6 +228,6 @@ JOIN car_specs cs   ON cs.configuration_id = c.id
 JOIN pricing p      ON p.configuration_id = c.id
 WHERE mk.name <> 'Tesla'
   AND t.body_style IN ('SEDAN', 'HATCHBACK', 'SUV')
-  AND (cs.mpg_city + cs.mpg_highway) / 2 >= 30
+  AND cs.mpg_city IS NOT NULL AND cs.mpg_highway IS NOT NULL AND (cs.mpg_city + cs.mpg_highway) / 2 >= 30
   AND CASE WHEN my.year >= EXTRACT(YEAR FROM CURRENT_DATE) THEN p.msrp ELSE p.used_market_value END <= 30000
 ORDER BY effective_price;

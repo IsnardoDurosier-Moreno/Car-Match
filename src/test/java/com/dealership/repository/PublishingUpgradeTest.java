@@ -48,7 +48,7 @@ class PublishingUpgradeTest {
         execute("INSERT INTO catalogue_info (kind) VALUES ('DEMO')");
         String before = value(SCORES);
 
-        assertEquals(1, new DatabaseMigrations(db).migrate(), "V4 applied");
+        assertEquals(1, migrateToV4(), "V4 applied");
 
         assertEquals(before, value(SCORES));
         assertTrue(before.startsWith("44 cars"), before);
@@ -61,7 +61,7 @@ class PublishingUpgradeTest {
     void scoresInTheRealCatalogueStopV4AndNothingChanges() throws Exception {
         execute("INSERT INTO catalogue_info (kind) VALUES ('REAL')");   // as if published by the V3 publisher
 
-        RuntimeException e = assertThrows(RuntimeException.class, () -> new DatabaseMigrations(db).migrate());
+        RuntimeException e = assertThrows(RuntimeException.class, () -> migrateToV4());
         assertTrue(e.getMessage().contains("V4 refused: 44 real catalogue configuration(s) have scores without an "
                 + "assessment id"), e.getMessage());
         assertEquals("3", value("SELECT max(version) FROM flyway_schema_history WHERE success"), "still V3");
@@ -80,7 +80,7 @@ class PublishingUpgradeTest {
                 VALUES ('RELIABILITY', 'test', 2024, 2024, 'UNKNOWN', 'UNKNOWN', 'UNKNOWN', 'HIGH', 'test', 'v0');
                 COMMIT;""");
 
-        RuntimeException e = assertThrows(RuntimeException.class, () -> new DatabaseMigrations(db).migrate());
+        RuntimeException e = assertThrows(RuntimeException.class, () -> migrateToV4());
         assertTrue(e.getMessage().contains("V4 refused: 1 assessment(s) have a confidence label without written "
                 + "reasoning"), e.getMessage());
         assertEquals("3", value("SELECT max(version) FROM flyway_schema_history WHERE success"), "still V3");
@@ -98,5 +98,11 @@ class PublishingUpgradeTest {
         try (Connection c = db.getConnection(); Statement stmt = c.createStatement()) {
             stmt.execute(sql);
         }
+    }
+
+    /** Applies V4 and nothing later; returns how many migrations ran. */
+    private int migrateToV4() {
+        return Flyway.configure().dataSource(db).locations(DatabaseMigrations.LOCATION).target("4").load().migrate()
+                .migrationsExecuted;
     }
 }

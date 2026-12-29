@@ -4,6 +4,7 @@ import com.dealership.preference.UserPreferences;
 import com.dealership.repository.CarRepository;
 import com.dealership.repository.RepositoryException;
 import com.dealership.service.RecommendationEngine;
+import com.dealership.service.RecommendationResult;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -77,7 +78,8 @@ class ApiErrorHandlingTest {
 
     @Test
     void validRequestIsAccepted() throws Exception {
-        when(engine.recommend(any(UserPreferences.class))).thenReturn(List.of());
+        when(engine.recommendWithExclusions(any(UserPreferences.class)))
+                .thenReturn(new RecommendationResult(List.of(), List.of()));
 
         postBody(validBody()).andExpect(status().isOk());
     }
@@ -189,7 +191,7 @@ class ApiErrorHandlingTest {
 
     @Test
     void databaseDownIs503AndHidesTheCause(CapturedOutput log) throws Exception {
-        when(engine.recommend(any(UserPreferences.class))).thenThrow(new RepositoryException(
+        when(engine.recommendWithExclusions(any(UserPreferences.class))).thenThrow(new RepositoryException(
                 "Failed to find matching cars", new SQLException("connection refused: db-host:5432")));
 
         postBody(validBody())
@@ -218,7 +220,7 @@ class ApiErrorHandlingTest {
 
     @Test
     void unexpectedErrorIs500AndHidesTheMessage(CapturedOutput log) throws Exception {
-        when(engine.recommend(any(UserPreferences.class)))
+        when(engine.recommendWithExclusions(any(UserPreferences.class)))
                 .thenThrow(new IllegalStateException("secret internal detail"));
 
         postBody(validBody())

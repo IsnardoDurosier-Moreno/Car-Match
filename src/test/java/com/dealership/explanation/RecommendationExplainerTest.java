@@ -33,7 +33,7 @@ class RecommendationExplainerTest {
         explainer = new RecommendationExplainer(2026); // 2024 cars are used, 2026 cars are new
     }
 
-    // 2024 Civic: used price $22,000, 37 mpg combined, 158 hp, reliability 88, FWD/CVT, aftermarket 72.
+    // 2024 Civic: used price $22,000, 37 mpg (city/highway average), 158 hp, reliability 88, FWD/CVT, aftermarket 72.
     private Car civic() {
         return civic(2024, 22000);
     }
@@ -165,10 +165,11 @@ class RecommendationExplainerTest {
 
     @Test
     void fuelEconomySentences() {
-        assertEquals("37 mpg combined", strengthText(Criterion.FUEL_ECONOMY, civic(), prefs().build()));
-        assertEquals("37 mpg combined, meets your preferred 35",
+        // The city/highway average is never called "combined": that word is kept for EPA's official figure.
+        assertEquals("37 mpg (average of city and highway ratings)", strengthText(Criterion.FUEL_ECONOMY, civic(), prefs().build()));
+        assertEquals("37 mpg (average of city and highway ratings), meets your preferred 35",
                 strengthText(Criterion.FUEL_ECONOMY, civic(), prefs().preferredMinMpg(35).build()));
-        assertEquals("37 mpg combined, below your preferred 40",
+        assertEquals("37 mpg (average of city and highway ratings), below your preferred 40",
                 strengthText(Criterion.FUEL_ECONOMY, civic(), prefs().preferredMinMpg(40).build()));
     }
 

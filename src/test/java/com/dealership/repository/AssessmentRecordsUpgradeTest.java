@@ -37,7 +37,8 @@ class AssessmentRecordsUpgradeTest {
 
     @Test
     void withNoOldAssessmentsV3ReplacesTheTables() throws Exception {
-        assertEquals(2, new DatabaseMigrations(db).migrate(), "V3 and V4 applied");
+        assertEquals(2, Flyway.configure().dataSource(db).locations(DatabaseMigrations.LOCATION).target("4").load()
+                .migrate().migrationsExecuted, "V3 and V4 applied");
 
         assertEquals("4", value("SELECT max(version) FROM flyway_schema_history WHERE success"));
         assertEquals("f", value("SELECT to_regclass('public.assessment_sources') IS NOT NULL"));

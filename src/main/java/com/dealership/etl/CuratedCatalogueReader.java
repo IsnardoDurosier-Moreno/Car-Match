@@ -124,6 +124,9 @@ public class CuratedCatalogueReader {
                 problems.add("id must be lower-case letters, digits and dashes (max 50): " + id);
             }
             int year = intIn("year", 1990, today.getYear() + 1);
+            if (optional("mpg_city") == null ^ optional("mpg_highway") == null) {
+                problems.add("mpg_city and mpg_highway go together: give both, or leave both empty (not assessed)");
+            }
             if (optional("engine_builder") == null ^ optional("engine_code") == null) {
                 problems.add("engine_builder and engine_code go together: give both, or leave both empty "
                         + "(engine not known)");
@@ -139,12 +142,12 @@ public class CuratedCatalogueReader {
                     money("msrp"),
                     money("used_market_value"),
                     intIn("horsepower", 1, 2000),
-                    intIn("mpg_city", 1, 200),
-                    intIn("mpg_highway", 1, 200),
+                    optionalIntIn("mpg_city", 1, 200),       // empty = not assessed, never 0
+                    optionalIntIn("mpg_highway", 1, 200),
                     enumValue("drivetrain", Drivetrain.class),
                     optional("engine_builder"),
                     optional("engine_code"),
-                    intIn("engine_cylinders", 0, 16),       // 0 for electric
+                    intIn("engine_cylinders", 0, 16),       // a cylinder count, not a powertrain indicator
                     enumValue("transmission", Transmission.class),
                     optional("transmission_code"),
                     intIn("cargo_capacity_lbs", 0, 50000),

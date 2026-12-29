@@ -51,10 +51,20 @@ A car is scored only if it passes **every** rule below. Requirements never affec
 | `condition` | `NEW`: car is new; `USED`: car is not new; `EITHER`: always | default `EITHER` |
 | `requiredDrivetrains` | drivetrain is in the set | any drivetrain |
 | `requiredTransmissions` | transmission is in the set | any transmission |
-| `requiredMinMpg` | combined MPG ≥ value | no minimum |
+| `requiredMinMpg` | MPG average ≥ value; unknown MPG fails (reported as an exclusion, below) | no minimum |
 | `requiredMinHorsepower` / `requiredMaxHorsepower` | horsepower within the bound(s) | no bound |
 
-`primaryUseCase` must also be set (it is scored, not filtered). Combined MPG = `(city + highway) / 2`, integer division.
+`primaryUseCase` must also be set (it is scored, not filtered). The MPG average = `(city + highway) / 2`, integer
+division (`Car.getMpgAverage()`, the API's `mpgAverage`; explanations say "N mpg (average of city and highway
+ratings)"). It is not EPA's official combined figure, which the API shows separately as `mpgCombined` when a source
+record is selected. "Combined" always means that official figure; scoring and the filter use only the average.
+
+**Unknown MPG (V5).** A car may have no verified gasoline MPG: a BEV or PHEV (MPGe is never compared with MPG, and a
+PHEV's gasoline-mode MPG is never used), or no source record. Its MPG is missing, never 0, and no arithmetic is done
+on it. With `requiredMinMpg` set, such a car fails the requirement; if it meets every other requirement it is listed
+in the response's `exclusions` with reason `FUEL_ECONOMY_NOT_VERIFIED` and the message "Excluded: You require at
+least N MPG, but this vehicle's verified gasoline MPG is unavailable." Without `requiredMinMpg` it is still
+recommended, with fuel economy not assessed (Option A, section 4.2).
 
 Several things can be both a requirement and a preference ("at least 20 mpg, ideally 30"):
 `requiredMinMpg = 20`, `preferredMinMpg = 30`. The `required*` field filters; the `preferred*` field scores.
@@ -130,6 +140,19 @@ Example: preferred minimum $20,000, price $15,000 → 75.
 Example: preferred 30. At 30 mpg → 70; at 35 → 80; at 29 → 67.7. A car that meets the preference always beats
 one that misses it.
 
+**Not assessed (Option A, owner 2026-12-28).** Without verified gasoline MPG, FUEL_ECONOMY is not assessed: it keeps
+the same weight as for every other car, adds no demonstrated points (never a 0), counts 100 in the potential match,
+and lowers coverage (section 6.1). The explanation says why, in the owner's words (2026-12-29):
+
+| Car | Note |
+|---|---|
+| powertrain not verified (no source record) | Fuel efficiency has not been assessed because the vehicle's powertrain has not been verified. |
+| BEV or PHEV | Fuel efficiency has not been assessed under the current matching model. Electric efficiency is recorded separately and is not compared directly with gasoline MPG. |
+| gasoline or conventional hybrid without MPG | Fuel efficiency has not been assessed because verified gasoline MPG is unavailable. |
+
+When the MPG in use comes from a PRELIMINARY model year, the notes add: "These are preliminary EPA figures and may be
+revised."
+
 ### 4.3 PERFORMANCE: `scorePerformance` (only if applicable)
 | Case | Sub-score |
 |---|---|
@@ -166,7 +189,7 @@ A "match/else" component scores the first number if the car is in the listed set
 
 | Use case | Components |
 |---|---|
-| DAILY_DRIVING | combined MPG scaled 20→50; body SEDAN/HATCHBACK/CROSSOVER 70, else 40 |
+| DAILY_DRIVING | MPG average scaled 20→50; body SEDAN/HATCHBACK/CROSSOVER 70, else 40 |
 | PROJECT | aftermarket support; RWD 85, else 50; body COUPE/CONVERTIBLE/HATCHBACK 75, else 40 |
 | RACE | horsepower scaled 200→600; body COUPE/CONVERTIBLE 80, else 40; transmission MANUAL/DCT 90, else 50 |
 | TRACK | horsepower scaled 250→550; RWD 90, else 70; transmission MANUAL/DCT 85, else 50 |
@@ -178,7 +201,16 @@ A "match/else" component scores the first number if the car is in the listed set
 If a car's aftermarket support is not assessed, PROJECT and SHOW_CAR have two values: the **demonstrated** score
 counts only the known components, each still worth a third (the missing one adds nothing), and the **potential**
 score counts the missing one at 100. Example: a RWD coupe for PROJECT scores (85 + 75) / 3 = 53.3 demonstrated and
-(100 + 85 + 75) / 3 = 86.7 potential. USE_CASE is then **partly assessed** in the breakdown.
+(100 + 85 + 75) / 3 = 86.7 potential. USE_CASE is then **partly assessed** in the breakdown. DAILY_DRIVING works
+the same way when MPG is unknown (V5): a sedan scores 70 / 2 = 35 demonstrated and (100 + 70) / 2 = 85 potential.
+
+The explanation names what is missing (owner's wording, 2026-12-29). When daily driving lacks verified MPG, whether
+it is the primary or a secondary use case: "Fit for daily driving is only partly assessed because fuel efficiency has
+not been assessed." When aftermarket support is missing too (PROJECT or SHOW_CAR is also a use case): "Fit for daily
+driving is only partly assessed because aftermarket support and fuel efficiency have not been assessed." When only
+aftermarket support is missing, the sentence is unchanged: "Fit for project is only partly assessed: aftermarket
+support is not assessed yet, so only the known parts add points" (with the primary use case's name). The wording
+never changes a score.
 
 Because "match" values are below 100, most use cases have a ceiling. For example, DAILY_DRIVING tops out at
 (100 + 70) / 2 = 85.
@@ -228,7 +260,7 @@ missing reliability equalled B's other scores.) Properties:
 
 ### 7.1 Default ratings: the `Main` demo
 User: `preferredBudgetMin` $20,000, `budgetMax` $40,000, preferred drivetrains FWD/AWD, primary use case
-DAILY_DRIVING, no importance ratings. Car: 2024 Honda Civic in 2026 (used), $22,000 used value, 37 mpg combined,
+DAILY_DRIVING, no importance ratings. Car: 2024 Honda Civic in 2026 (used), $22,000 used value, 37 mpg average,
 sedan, FWD, reliability 88, aftermarket 72.
 
 **Applicable:** all except PERFORMANCE (not rated, no horsepower range). Rating total = 8 + 6 + 4 + 10 + 4 + 2 = 34.

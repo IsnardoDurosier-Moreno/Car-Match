@@ -29,8 +29,8 @@ public record CuratedCar(
         BigDecimal msrp,
         BigDecimal usedMarketValue,
         int horsepower,
-        int mpgCity,
-        int mpgHighway,
+        Integer mpgCity,                // null = not assessed (both or neither)
+        Integer mpgHighway,
         Drivetrain drivetrain,
         String engineBuilder,
         String engineCode,

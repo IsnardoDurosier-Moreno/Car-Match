@@ -34,4 +34,16 @@ public interface CarRepository {
                 .filter(car -> filter.passes(car, prefs))
                 .toList();
     }
+
+    /**
+     * The cars left out only because the user requires a minimum MPG and their MPG is unknown: exactly the cars of
+     * {@link #findAll()} that {@code new CarFilter(currentYear).excludedForUnverifiedMpg(car, prefs)} accepts, in id
+     * order. Empty when no minimum MPG is required. These are reported to the user with a reason.
+     */
+    default List<Car> findUnverifiedMpg(UserPreferences prefs, int currentYear) {
+        CarFilter filter = new CarFilter(currentYear);
+        return findAll().stream()
+                .filter(car -> filter.excludedForUnverifiedMpg(car, prefs))
+                .toList();
+    }
 }

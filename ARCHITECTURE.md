@@ -210,11 +210,20 @@ it into a `Car` (see the JDBC walkthrough below). Practice queries on this schem
 | `finding_evidence` | one finding + source + configuration | DIRECT / RELATED, SUPPORTS / CONTRADICTS, evidence kind, basis REPORTED / SEARCHED |
 | `confidence_factors` | one of the six confidence factors of an assessment | SUPPORTS / LIMITS / UNKNOWN with a note |
 | `assessment_events` | one creation or status change | actor role (OWNER or RESEARCHER) and name, note, time; append-only, written only by triggers |
+| `fuel_economy_sources` | one fuel-economy file (V5) | kind, URLs, retrieval and snapshot time, SHA-256, `approved_use` DEVELOPMENT_ONLY, limitations; permanent |
+| `fuel_economy_source_years` | one model year of a source | the source's own status FINAL / PRELIMINARY / NOT_STATED, with its evidence |
+| `fuel_economy_records` | one vehicle row of a source | powertrain (4 classes or NULL = unclassified) with its source fields, normalised drivetrain, transmission and cylinders, `value_kind`, raw row |
+| `fuel_economy_values` | one measure and cycle of a record | exact NUMERIC, source field and unit |
+| `fuel_economy_mappings` | one configuration-to-record link | PROPOSED / APPROVED / REJECTED / WITHDRAWN; proposer, decision and withdrawal with notes |
+| `fuel_economy_suspensions` | one source, record or mapping taken out of publication | reason kind and reason; lifted once, never deleted |
+| `fuel_economy_events` | one mapping, suspension, claim or selection event | append-only, written only by triggers; the application role can only read it |
 
 `configurations` holds `nhtsa_recalls_model`, `nhtsa_complaints_model`, `curation_sources`, `curated_as_of` (on
 `trims` before V2); `car_specs` gained `towing_capacity_lbs`, and its two scores became nullable (`CHECK 1-100`).
 Since V4, `car_specs` also keeps `reliability_assessment_id` and `aftermarket_assessment_id`: the APPROVED assessment
-each published score came from.
+each published score came from. Since V5, `mpg_city` and `mpg_highway` are nullable (both or neither; NULL = not
+assessed), `fuel_economy_mapping_id` names the approved mapping they were copied from, and `configurations` holds the
+powertrain claim.
 
 ### Assessment records (V3)
 
@@ -262,6 +271,63 @@ functions; Java (`AssessmentPublisher`, `PublishAssessmentMain`) only names the 
   finds anything.
 - **Overall confidence** stays a hand-assigned LOW / MEDIUM / HIGH with written reasoning (a CHECK); changing it on
   approval needs a note.
+
+### Fuel-economy provenance (V5)
+
+`V5__powertrain_fuel_economy.sql` makes MPG nullable (NULL = not assessed, never 0) and records where every published
+figure comes from. As in V3 and V4, the rules are triggers and functions in PostgreSQL, so they hold for every writer.
+PR B (the importer) will write the source tables; V5 itself imports nothing.
+
+```
+fuel_economy_sources ──1:N──► fuel_economy_source_years (the source's own FINAL / PRELIMINARY / NOT_STATED per year)
+          │                              │
+          └──1:N──► fuel_economy_records (FK source + year) ──1:N──► fuel_economy_values (measure, cycle)
+                              │
+configurations ──1:N──► fuel_economy_mappings (PROPOSED → APPROVED / REJECTED; APPROVED → WITHDRAWN)
+       │                      ▲
+       └──1:1──► car_specs.fuel_economy_mapping_id (the selection; FK (mapping, configuration))
+fuel_economy_suspensions (one of: source, record, mapping)       fuel_economy_events (append-only history)
+```
+
+- **Source data is permanent.** Sources, source years, records and values can't be updated, deleted or truncated.
+  A correction is a new source; a problem is a suspension. Sources are `DEVELOPMENT_ONLY` (a CHECK: no other value
+  exists yet) and can be recorded only in DEMO and TEST catalogues, so a REAL catalogue holds no fuel-economy source
+  and its MPG stays NULL until a later migration adds production authorization.
+- **Values** are `NUMERIC` without precision, so a value is stored exactly as the source gave it. Label MPG and MPGe
+  must be whole numbers (a CHECK refuses 30.5; nothing is rounded); kWh/100 mi keeps its decimals. Each powertrain
+  holds only its measures (a gasoline record has no MPGe; a BEV has no gasoline MPG), and an unclassified record
+  (`powertrain` NULL) holds none. EPA Trends records must come from a FINAL model year and are `ORIGINAL_STICKER`;
+  fueleconomy.gov records are `AS_PUBLISHED`.
+- **Powertrain claim** (`configurations.powertrain_claim` + document, field and quoted value, applicability; all or
+  none; OWNER only). Curated evidence, never published or scored. Cylinder count is never a powertrain indicator.
+- **Mappings.** A RESEARCHER or the OWNER proposes one, with trim-coverage and engine notes (evidence, not approval);
+  only the OWNER approves, rejects or withdraws, each with a note. Approval is checked against the configuration's
+  facts: model year, drivetrain and transmission (a NULL on the record needs a written resolution; a stated value must
+  match), cylinders (identity only), and the record's powertrain against the claim.
+- **One definition.** `fuel_economy_problems(configuration)` returns everything wrong with one configuration's fuel
+  economy: an approved mapping that no longer fits, REAL MPG without a selection, a selected mapping that isn't
+  eligible (`fuel_economy_mapping_ineligibility`: not APPROVED, suspended, facts, missing city or highway MPG, a
+  development-only source in REAL), published MPG different from the record's, MPG on a BEV or PHEV, or a Trends
+  selection while an eligible fueleconomy.gov mapping exists. Deferred constraint triggers call it at COMMIT for every
+  configuration a change can reach; `select_fuel_economy_mapping` calls it before returning; `JdbcCarRepository` reads
+  it per row and `CarRowMapper` refuses a car it reports.
+- **Selection** (OWNER): `select_fuel_economy_mapping(mapping)` copies the record's city and highway MPG exactly (BEV
+  and PHEV: NULL). `clear_fuel_economy_selection` and `withdraw_fuel_economy_mapping` leave the configuration not
+  assessed; nothing is chosen in its place.
+- **Suspensions** (OWNER, with a reason kind and a reason): `suspend_fuel_economy('SOURCE' | 'RECORD' | 'MAPPING', id,
+  ...)` clears every selection it reaches and returns their public ids; there is no automatic fallback.
+  `lift_fuel_economy_suspension` republishes nothing; lifting one while a Trends fallback is selected must switch
+  back in the same transaction.
+- **Differences** between researched sources are kept and shown by the view `fuel_economy_differences`.
+- **Actors.** Every rule re-checks the actor itself (`fuel_economy_actor`): a recognized role among those allowed and
+  a non-blank name, so a value set directly with `set_config` is no way around it. As in V3, the actor is a recorded
+  claim, not proof.
+- **History and the application role.** `fuel_economy_events` is written by SECURITY DEFINER trigger functions only.
+  The application runs as `carmatch_app` (NOLOGIN; each pooled connection runs `SET ROLE carmatch_app`, see
+  `DatabaseConfig` and `AppConfig`), which has no INSERT, UPDATE, DELETE or TRUNCATE on `fuel_economy_events`,
+  `flyway_schema_history` or `catalogue_info`; `pg_trigger_depth()` is a second guard. Schema changes (`DatabaseMain`)
+  keep the owner login. Limit: `SET ROLE` can be undone by a session that runs `RESET ROLE`, so this stops mistakes in
+  the application, not a hostile one; a separate login role is a later step.
 
 ### Import flow (ETL)
 
@@ -313,6 +379,26 @@ This was planned for Stage 7 and was brought forward to Stage 5 by the owner's d
   stored value and every `Car` field.
 - **Rebuilding** applies to the demo only: `DatabaseMain recreate-demo`. The real catalogue is never dropped.
   There is no drop-all script.
+- **V5, fuel-economy provenance, keeps every existing value.** It refuses to run (changing nothing) on a REAL
+  catalogue that has MPG, because that MPG would need a source record. `FuelEconomyUpgradeTest` migrates a V4 demo
+  with the 44 fixtures and compares every pre-V5 column, and checks that a failure part way through leaves the
+  database at V4. The Tesla fixture's correction (132 was MPGe) reaches an existing demo database only when it is
+  rebuilt with `recreate-demo`.
+
+**Backup and recovery.** Flyway Community has no undo migration. Before migrating a database that holds anything:
+
+1. Back up: `pg_dump -Fc -d <database> -f backups/<database>-<date>-before-v<N>.dump` (`backups/` is git-ignored).
+2. Verify the backup: restore it into a copy whose name ends in `_test` (`createdb <copy>_test`, then
+   `pg_restore -d <copy>_test <dump>`), and compare the row counts of every table and every car row with the
+   original.
+3. Rehearse: run `DatabaseMain migrate` with `DB_URL` naming the copy, then check it (the program, the counts, and the
+   cars). Drop the copy.
+4. Migrate the database itself only after the PR is merged.
+
+A migration that fails rolls back on its own (one transaction) and leaves the database as it was. To undo one that
+succeeded, drop the database and restore the backup (`createdb <database>`, `pg_restore -d <database> <dump>`); for
+`car_dealership` this is the only way, since it is never rebuilt. Anything written after the migration is lost, so
+recover before entering new data.
 
 ### Catalogue kinds (REAL, DEMO, TEST)
 
@@ -324,8 +410,11 @@ leaves it empty and every program refuses the database until it is set.
 | Kind | Database | Allowed writers |
 |---|---|---|
 | REAL | `car_dealership` (starts empty) | `CatalogueLoader` (`ImportMain`), `AssessmentPublisher`, `record_assessment.sql`, `decide_assessment.sql` |
-| DEMO | `car_dealership_demo` | the fixture loader (`seed_cars.sql`, `recreate-demo`) |
+| DEMO | `car_dealership_demo` | the fixture loader (`seed_cars.sql`, `recreate-demo`); development-only fuel-economy sources (V5) |
 | TEST | `*_test` | all of them |
+
+Since V5, `CatalogueLoader` refuses curated MPG in a REAL catalogue: REAL MPG comes only from a selected, approved
+fuel-economy record.
 
 - **The rule lives in PostgreSQL:** `require_catalogue_kind(action, allowed...)` raises an error unless the kind is
   one of `allowed`. Every writer calls it first, inside its own transaction, so a psql script is refused exactly like

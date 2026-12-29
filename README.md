@@ -111,9 +111,72 @@ The API starts on `http://localhost:8080` using in-memory seed data by default.
 }
 ```
 
+Response (abridged). The car is demo fixture `c001`: its MPG is fixture data, so it has an average but no official
+combined value. `matchPercentage` and the exclusion are illustrative: the demo fixtures produce no exclusions, since
+the only fixture without MPG (the Tesla) is hidden by dealership policy.
+
+```json
+{
+  "recommendations": [
+    {
+      "rank": 1,
+      "matchPercentage": 81.2,
+      "car": {
+        "id": "c001", "make": "Honda", "model": "Civic", "year": 2024, "bodyStyle": "SEDAN",
+        "msrp": 24500, "usedMarketValue": 22000, "horsepower": 158,
+        "mpgAverage": 37,
+        "mpgCombined": null,
+        "mpgSource": "FIXTURE",
+        "powertrain": null,
+        "fuelEconomySource": null,
+        "reliabilityScore": 88, "drivetrain": "FWD", "engineCylinders": 4, "transmission": "CVT",
+        "aftermarketSupport": 72
+      }
+    }
+  ],
+  "exclusions": [
+    {
+      "carId": "c099", "make": "Example", "model": "Unverified", "year": 2024, "trim": "Base",
+      "requirement": "minMpg", "reason": "FUEL_ECONOMY_NOT_VERIFIED",
+      "message": "Excluded: You require at least 25 MPG, but this vehicle's verified gasoline MPG is unavailable."
+    }
+  ]
+}
+```
+
+A car whose fuel economy comes from a selected, owner-approved EPA source record (V5) instead shows, for example:
+
+```json
+"mpgAverage": 34,
+"mpgCombined": 33,
+"mpgSource": "SOURCE_RECORD",
+"powertrain": "GASOLINE",
+"fuelEconomySource": {
+  "sourceKind": "FUELECONOMY_GOV_LIVE", "valueKind": "AS_PUBLISHED", "yearStatus": "PRELIMINARY",
+  "sourceStatedDate": null, "retrievedAt": "2026-12-28T12:00:00Z", "snapshotAt": null
+}
+```
+
+Here city 30 and highway 38 average to 34, while EPA's official combined figure is 33: the two are different
+numbers and are never interchangeable.
+
+| Field | Meaning |
+|---|---|
+| `mpgAverage` | The calculated average of the city and highway MPG ratings, `(city + highway) / 2` in whole numbers. This is what scoring and `minMpg` use, and what explanations call "N mpg (average of city and highway ratings)". `null` when gasoline MPG is not assessed (never 0). |
+| `mpgCombined` | EPA's **official combined MPG**, from the selected source record. **Nullable, and not the calculated average.** `null` for a car without approved source provenance, which includes **every demo fixture car**, and always `null` for a BEV or PHEV (a PHEV's gasoline-mode combined figure is a separate measurement, never this field). Shown only, never used for scoring. |
+| `mpgSource` | `SOURCE_RECORD` (copied from an approved record), `FIXTURE` (made-up demo or test data), or `null` (no MPG). |
+| `powertrain` | `GASOLINE`, `CONVENTIONAL_HYBRID`, `BEV` or `PHEV` from the selected source record; `null` = not verified. |
+| `fuelEconomySource` | Where the figures come from: source kind, value kind (`AS_PUBLISHED`, or `ORIGINAL_STICKER` for EPA Trends), the model year's status (`FINAL`, `PRELIMINARY`, `NOT_STATED`), the source's stated date, retrieval time and archive snapshot time. `null` without a source record. |
+| `exclusions` | Cars left out for a stated reason, today only `FUEL_ECONOMY_NOT_VERIFIED`: `minMpg` is set and the car meets every other requirement, but its verified gasoline MPG is unavailable. Cars hidden by dealership policy are never listed. |
+
+> **Breaking change (V5, PR A).** `mpgCombined` used to be a whole number holding the calculated city/highway
+> average. That value is now `mpgAverage`. `mpgCombined` now means EPA's official combined MPG and may be `null`;
+> for the demo fixtures it is always `null`. A client that read `mpgCombined` as the average must switch to
+> `mpgAverage`, and must handle `null` in both fields.
+
 ### GET /api/cars/{id}
 
-Returns details for a single car by ID.
+Returns details for a single car by ID: the `car` object above, with the same fuel-economy fields.
 
 ## JDBC Mode
 

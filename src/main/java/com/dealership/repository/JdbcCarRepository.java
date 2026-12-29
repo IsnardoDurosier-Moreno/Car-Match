@@ -37,6 +37,12 @@ public class JdbcCarRepository implements CarRepository {
     /**
      * One row per catalogue entry, a configuration (one powertrain of one trim), with its trim, model year, model,
      * make, specs and pricing joined back on. The engine isn't part of a Car yet, so engines is not joined.
+     * <p>
+     * Fuel economy (V5): the selected, approved mapping's record gives the powertrain, its source and model-year
+     * status give the provenance, and its GASOLINE_MPG/COMBINED value is EPA's official combined MPG, taken only for
+     * GASOLINE and CONVENTIONAL_HYBRID records (a PHEV's gasoline-mode figure is never its MPG). fe_problems is
+     * {@code fuel_economy_problems(c.id)}, the database's own consistency check: a row with any problem is refused
+     * by {@link CarRowMapper}, never scored.
      */
     private static final String SELECT_CARS = """
             SELECT
@@ -58,7 +64,17 @@ public class JdbcCarRepository implements CarRepository {
                 cs.aftermarket_support,
                 mk.discontinued,
                 cs.cargo_capacity_lbs,
-                cs.seating_capacity
+                cs.seating_capacity,
+                fr.powertrain AS fe_powertrain,
+                CASE WHEN fr.powertrain IN ('GASOLINE', 'CONVENTIONAL_HYBRID') THEN fvc.value END
+                    AS mpg_combined_official,
+                fs.source_kind AS fe_source_kind,
+                fr.value_kind AS fe_value_kind,
+                fy.year_status AS fe_year_status,
+                fs.source_stated_date AS fe_source_stated_date,
+                fs.retrieved_at AS fe_retrieved_at,
+                fs.snapshot_at AS fe_snapshot_at,
+                array_to_string(fuel_economy_problems(c.id), '; ') AS fe_problems
             FROM configurations c
             JOIN trims t        ON c.trim_id = t.id
             JOIN model_years my ON t.model_year_id = my.id
@@ -66,6 +82,12 @@ public class JdbcCarRepository implements CarRepository {
             JOIN makes mk       ON m.make_id = mk.id
             JOIN car_specs cs   ON cs.configuration_id = c.id
             JOIN pricing p      ON p.configuration_id = c.id
+            LEFT JOIN fuel_economy_mappings fm     ON fm.id = cs.fuel_economy_mapping_id
+            LEFT JOIN fuel_economy_records fr      ON fr.id = fm.record_id
+            LEFT JOIN fuel_economy_sources fs      ON fs.id = fr.source_id
+            LEFT JOIN fuel_economy_source_years fy ON fy.source_id = fr.source_id AND fy.model_year = fr.model_year
+            LEFT JOIN fuel_economy_values fvc      ON fvc.record_id = fr.id AND fvc.measure = 'GASOLINE_MPG'
+                                                  AND fvc.cycle = 'COMBINED'
             """;
 
     // Ordered by public id, the same order as the in-memory repository (see CarRepository.findAll).
@@ -131,7 +153,19 @@ public class JdbcCarRepository implements CarRepository {
      */
     @Override
     public List<Car> findMatching(UserPreferences prefs, int currentYear) {
-        MatchingQuery query = buildMatchingQuery(prefs, currentYear);
+        return query(buildMatchingQuery(prefs, currentYear), "Failed to find matching cars");
+    }
+
+    /** Every other requirement in SQL, with MPG unknown instead of the minimum (CarFilter.excludedForUnverifiedMpg). */
+    @Override
+    public List<Car> findUnverifiedMpg(UserPreferences prefs, int currentYear) {
+        if (prefs.getRequiredMinMpg() == null) {
+            return List.of();
+        }
+        return query(buildMatchingQuery(prefs, currentYear, true), "Failed to find cars with unverified MPG");
+    }
+
+    private List<Car> query(MatchingQuery query, String failure) {
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(query.sql())) {
             for (int i = 0; i < query.params().size(); i++) {
@@ -145,7 +179,7 @@ public class JdbcCarRepository implements CarRepository {
                 return cars;
             }
         } catch (SQLException e) {
-            throw new RepositoryException("Failed to find matching cars", e);
+            throw new RepositoryException(failure, e);
         }
     }
 
@@ -158,6 +192,14 @@ public class JdbcCarRepository implements CarRepository {
      * is the same for every user who sets the same requirements.
      */
     static MatchingQuery buildMatchingQuery(UserPreferences prefs, int currentYear) {
+        return buildMatchingQuery(prefs, currentYear, false);
+    }
+
+    /**
+     * @param unverifiedMpg instead of the minimum-MPG condition, select the cars whose MPG is unknown (and that meet
+     *                      every other requirement); only used when a minimum MPG is required
+     */
+    static MatchingQuery buildMatchingQuery(UserPreferences prefs, int currentYear, boolean unverifiedMpg) {
         List<String> conditions = new ArrayList<>();
         List<Object> params = new ArrayList<>();
 
@@ -181,12 +223,18 @@ public class JdbcCarRepository implements CarRepository {
         conditions.add("cs.seating_capacity >= ?");
         params.add(prefs.getMinPassengers());
 
-        // Both columns are INTEGER, so "/ 2" drops the fraction like Car.getMpgCombined. Because the
+        // Both columns are INTEGER, so "/ 2" drops the fraction like Car.getMpgAverage. Because the
         // threshold is a whole number, dropping it never changes the answer (36.5 >= t exactly when 36 >= t),
-        // but the SQL mirrors Java anyway so the two read the same.
+        // but the SQL mirrors Java anyway so the two read the same. Unknown MPG never meets a minimum: NULL >= ? is
+        // not true either, but the rule is written out so it can't depend on that.
         if (prefs.getRequiredMinMpg() != null) {
-            conditions.add("(cs.mpg_city + cs.mpg_highway) / 2 >= ?");
-            params.add(prefs.getRequiredMinMpg());
+            if (unverifiedMpg) {
+                conditions.add("cs.mpg_city IS NULL");
+            } else {
+                conditions.add("cs.mpg_city IS NOT NULL AND cs.mpg_highway IS NOT NULL "
+                        + "AND (cs.mpg_city + cs.mpg_highway) / 2 >= ?");
+                params.add(prefs.getRequiredMinMpg());
+            }
         }
         if (prefs.getRequiredMinHorsepower() != null) {
             conditions.add("cs.horsepower >= ?");

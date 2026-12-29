@@ -27,10 +27,22 @@ public class CarFilter {
     }
 
     public boolean passes(Car car, UserPreferences prefs) {
+        return passesMpg(car, prefs) && passesAllButMpg(car, prefs);
+    }
+
+    /**
+     * Whether the car is excluded only because the user requires a minimum MPG and the car's MPG is unknown: it
+     * meets every other requirement. These cars are reported with a reason (see {@link
+     * com.dealership.model.Exclusion}), not silently dropped. A car whose known MPG is too low is not one of them.
+     */
+    public boolean excludedForUnverifiedMpg(Car car, UserPreferences prefs) {
+        return prefs.getRequiredMinMpg() != null && car.getMpgAverage() == null && passesAllButMpg(car, prefs);
+    }
+
+    private boolean passesAllButMpg(Car car, UserPreferences prefs) {
         return passesBudget(car, prefs)
                 && passesBodyStyle(car, prefs)
                 && passesPassengers(car, prefs)
-                && passesMpg(car, prefs)
                 && passesHorsepower(car, prefs)
                 && passesDrivetrain(car, prefs)
                 && passesTransmission(car, prefs)
@@ -59,9 +71,14 @@ public class CarFilter {
         return car.getSeatingCapacity() >= prefs.getMinPassengers();
     }
 
+    // Unknown MPG never meets a minimum: it is not 0, and it is not assumed to be enough (owner, 2026-12-28).
     private boolean passesMpg(Car car, UserPreferences prefs) {
         Integer requiredMin = prefs.getRequiredMinMpg();
-        return requiredMin == null || car.getMpgCombined() >= requiredMin;
+        if (requiredMin == null) {
+            return true;
+        }
+        Integer mpg = car.getMpgAverage();
+        return mpg != null && mpg >= requiredMin;
     }
 
     private boolean passesHorsepower(Car car, UserPreferences prefs) {

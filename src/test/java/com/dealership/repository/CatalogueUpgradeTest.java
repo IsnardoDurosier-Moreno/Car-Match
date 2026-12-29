@@ -38,6 +38,11 @@ class CatalogueUpgradeTest {
     private static final String NAME = "car_dealership_upgrade_test";
     private static final Path DB_DIR = Path.of("src/main/resources/db");
     private static final Path V1_SEED = Path.of("src/test/resources/db/v1/seed_cars_v1.sql");
+    /**
+     * The fixture file as it was at V1, frozen like the V1 seed. Since V5 the Tesla (c039) has empty MPG in
+     * db/cars.csv: its 132 was MPGe, which V1's NOT NULL MPG columns can't hold as "not assessed".
+     */
+    static final Path V1_CARS = Path.of("src/test/resources/db/v1/cars_v1.csv");
 
     /** Every stored value of each car at V1, as text, one line per car in public id order. */
     private static final String V1_SNAPSHOT = """
@@ -114,12 +119,21 @@ class CatalogueUpgradeTest {
         assertTrue(before.get(0).contains("CIVIC SEDAN") && before.get(0).endsWith("|7"), before.get(0));
     }
 
+    /**
+     * The app reads the latest schema only, so this upgrades all the way; every V1 value must survive. The setup's
+     * test assessment is removed after V2 because V3 refuses old assessment rows by design (tested in
+     * AssessmentRecordsUpgradeTest); it is test data, not part of the V1 fixtures.
+     */
     @Test
-    void theAppReadsTheSameCarsAsTheFixtureFileAfterTheMigration() throws Exception {
+    void theAppReadsTheSameCarsAsTheV1FixtureFileAfterUpgradingToTheLatestSchema() throws Exception {
         migrateToV2();
+        try (Connection c = db.getConnection()) {
+            execute(c, "DELETE FROM assessment_configurations WHERE assessment_id = 7; DELETE FROM assessments WHERE id = 7");
+        }
+        new DatabaseMigrations(db).migrate();
 
-        List<String> expected = new InMemoryCarRepository().findAll().stream().map(CatalogueUpgradeTest::describe)
-                .toList();
+        List<String> expected = CarSeedData.parse(Files.readAllLines(V1_CARS, StandardCharsets.UTF_8)).stream()
+                .map(CatalogueUpgradeTest::describe).toList();
         List<String> actual = new JdbcCarRepository(db).findAll().stream().map(CatalogueUpgradeTest::describe)
                 .toList();
         assertEquals(expected, actual);
@@ -166,7 +180,7 @@ class CatalogueUpgradeTest {
     /** The fixtures loaded the way V1 loaded them: staging table, COPY, then the frozen V1 normalization script. */
     static void loadV1Fixtures(Connection c) throws Exception {
         execute(c, Files.readString(DB_DIR.resolve("seed_staging.sql"), StandardCharsets.UTF_8));
-        try (Reader csv = Files.newBufferedReader(DB_DIR.resolve("cars.csv"), StandardCharsets.UTF_8)) {
+        try (Reader csv = Files.newBufferedReader(V1_CARS, StandardCharsets.UTF_8)) {
             new CopyManager(c.unwrap(BaseConnection.class))
                     .copyIn("COPY car_seed FROM STDIN WITH (FORMAT csv, HEADER true)", csv);
         }
