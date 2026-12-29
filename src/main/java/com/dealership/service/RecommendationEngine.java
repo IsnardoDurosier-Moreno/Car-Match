@@ -5,6 +5,7 @@ import com.dealership.explanation.RecommendationExplainer;
 import com.dealership.filter.CarFilter;
 import com.dealership.model.Car;
 import com.dealership.model.CarRecommendation;
+import com.dealership.model.Exclusion;
 import com.dealership.preference.UserPreferences;
 import com.dealership.repository.CarRepository;
 import com.dealership.scoring.RecommendationScorer;
@@ -36,6 +37,21 @@ public class RecommendationEngine {
         this.filter = filter;
         this.scorer = scorer;
         this.explainer = explainer;
+    }
+
+    /**
+     * The recommendations and the cars excluded with a reason. A car is reported as excluded when the user requires a
+     * minimum MPG and the car meets every other requirement but has no verified gasoline MPG: unknown MPG never
+     * qualifies, and is never treated as 0 or estimated (owner, 2026-12-28).
+     */
+    public RecommendationResult recommendWithExclusions(UserPreferences prefs) {
+        List<CarRecommendation> recommendations = recommend(prefs);
+        List<Exclusion> exclusions = prefs.getRequiredMinMpg() == null ? List.of()
+                : repository.findUnverifiedMpg(prefs, filter.currentYear()).stream()
+                        .filter(car -> filter.excludedForUnverifiedMpg(car, prefs))   // the same safety net
+                        .map(car -> Exclusion.unverifiedMpg(car, prefs.getRequiredMinMpg()))
+                        .toList();
+        return new RecommendationResult(recommendations, exclusions);
     }
 
     public List<CarRecommendation> recommend(UserPreferences prefs) {

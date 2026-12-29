@@ -38,11 +38,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * fuel-economy change (PR A). Numbers are written with {@link Double#toString}, so "identical" means bit for bit.
  * <p>
  * The file is regenerated only on purpose: {@code mvn -q -B clean test -Dtest=GoldenScoresTest -Dgolden.write=true}.
+ * <p>
+ * One documented exception (PR A, owner-approved): the Tesla fixture {@value #TESLA}. Its 132/132 "MPG" was MPGe, so
+ * since V5 its MPG is empty (not assessed) and its fuel-economy score changed by design. Its score lines are left out
+ * of the comparison here; what it scores now is checked in FuelEconomyScoringTest. Its result lines are unaffected:
+ * the dealership policy never recommends it.
  */
 class GoldenScoresTest {
 
     private static final int YEAR = 2026;
-    private static final Path GOLDEN = Path.of("src", "test", "resources", "golden", "score-baseline.txt");
+    static final Path GOLDEN = Path.of("src", "test", "resources", "golden", "score-baseline.txt");
+    static final String TESLA = "c039";
 
     @Test
     void scoresAndResultsMatchTheBaseline() throws IOException {
@@ -52,14 +58,20 @@ class GoldenScoresTest {
             Files.write(GOLDEN, actual, StandardCharsets.UTF_8);
         }
         assertTrue(Files.exists(GOLDEN), "missing " + GOLDEN + "; generate it with -Dgolden.write=true");
-        List<String> expected = Files.readAllLines(GOLDEN, StandardCharsets.UTF_8);
+        List<String> expected = withoutTeslaScores(Files.readAllLines(GOLDEN, StandardCharsets.UTF_8));
+        actual = withoutTeslaScores(actual);
         for (int i = 0; i < Math.min(expected.size(), actual.size()); i++) {
             assertEquals(expected.get(i), actual.get(i), "line " + (i + 1) + " of " + GOLDEN);
         }
         assertEquals(expected.size(), actual.size(), "line count of " + GOLDEN);
     }
 
-    private static List<String> render() {
+    private static List<String> withoutTeslaScores(List<String> lines) {
+        return lines.stream().filter(line -> !(line.startsWith("score|") && line.split("\\|")[2].equals(TESLA)))
+                .toList();
+    }
+
+    static List<String> render() {
         List<Car> cars = CarSeedData.createSeedCars();
         RecommendationScorer scorer = new RecommendationScorer(YEAR);
         RecommendationEngine engine = new RecommendationEngine(
@@ -134,7 +146,7 @@ class GoldenScoresTest {
                 .importance(Criterion.USE_CASE, 9).importance(Criterion.RELIABILITY, 7)
                 .importance(Criterion.FUEL_ECONOMY, 3)
                 .primaryUseCase(VehicleUseCase.TOWING)
-                .secondaryUseCases(Set.of(VehicleUseCase.HAULING, VehicleUseCase.STORAGE))
+                .secondaryUseCases(Set.of(VehicleUseCase.HAULING))
                 .requiredDrivetrains(Set.of(Drivetrain.FOUR_WD, Drivetrain.AWD)).minPassengers(4).build());
         p.put("used-cars-budget", base()
                 .importance(Criterion.BUDGET, 10).importance(Criterion.FUEL_ECONOMY, 4)

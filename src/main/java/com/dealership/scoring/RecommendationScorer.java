@@ -70,7 +70,10 @@ public class RecommendationScorer {
     private CriterionScore scoreCriterion(Criterion criterion, double weight, Car car, UserPreferences prefs) {
         return switch (criterion) {
             case BUDGET -> new CriterionScore(criterion, scoreBudgetFit(car, prefs), weight);
-            case FUEL_ECONOMY -> new CriterionScore(criterion, scoreFuelEconomy(car, prefs), weight);
+            // No verified gasoline MPG (unknown, or a BEV or PHEV under option A): not assessed, never a score of 0.
+            case FUEL_ECONOMY -> car.getMpgAverage() == null
+                    ? CriterionScore.notAssessed(criterion, weight)
+                    : new CriterionScore(criterion, scoreFuelEconomy(car, prefs), weight);
             case PERFORMANCE -> new CriterionScore(criterion, scorePerformance(car, prefs), weight);
             case DRIVETRAIN_TRANSMISSION ->
                     new CriterionScore(criterion, scoreDrivetrainTransmission(car, prefs), weight);
@@ -120,7 +123,8 @@ public class RecommendationScorer {
     }
 
     /**
-     * Fuel economy, against the preferred minimum MPG if there is one:
+     * Fuel economy (the city/highway average, {@link Car#getMpgAverage()}), against the preferred minimum MPG if
+     * there is one. Only called for a car with MPG:
      * <ul>
      *   <li>no preference -> combined MPG scaled from 15 (0) to 60 (100)</li>
      *   <li>at or above the preferred minimum -> 70, plus 2 per MPG above it (max 100)</li>
@@ -131,9 +135,9 @@ public class RecommendationScorer {
     private double scoreFuelEconomy(Car car, UserPreferences prefs) {
         Integer preferredMin = prefs.getPreferredMinMpg();
         if (preferredMin == null) {
-            return scaleMpg(car.getMpgCombined(), 15, 60);
+            return scaleMpg(car.getMpgAverage(), 15, 60);
         }
-        int actual = car.getMpgCombined();
+        int actual = car.getMpgAverage();
         if (actual >= preferredMin) {
             return clamp(70 + (actual - preferredMin) * 2.0);
         }

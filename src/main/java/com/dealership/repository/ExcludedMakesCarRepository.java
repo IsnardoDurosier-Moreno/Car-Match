@@ -42,6 +42,14 @@ public class ExcludedMakesCarRepository implements CarRepository {
                 .toList();
     }
 
+    // Cars the policy hides are never reported as excluded for another reason either.
+    @Override
+    public List<Car> findUnverifiedMpg(UserPreferences prefs, int currentYear) {
+        return delegate.findUnverifiedMpg(prefs, currentYear).stream()
+                .filter(this::isAllowed)
+                .toList();
+    }
+
     @Override
     public Optional<Car> findById(String id) {
         return delegate.findById(id).filter(this::isAllowed);

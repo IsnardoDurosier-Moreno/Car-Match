@@ -19,6 +19,8 @@ import com.dealership.repository.JdbcCarRepository;
 import com.dealership.scoring.CriterionScore;
 import com.dealership.scoring.ScoreBreakdown;
 import com.dealership.service.RecommendationEngine;
+import com.dealership.service.RecommendationResult;
+import com.dealership.model.Exclusion;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -66,7 +68,8 @@ public class Main {
                 .primaryUseCase(VehicleUseCase.DAILY_DRIVING)
                 .build();
 
-        List<CarRecommendation> recommendations = engine.recommend(prefs);
+        RecommendationResult result = engine.recommendWithExclusions(prefs);
+        List<CarRecommendation> recommendations = result.recommendations();
 
         System.out.println("=== Car Dealership Recommendations ===");
         System.out.printf("Found %d matching vehicles%n%n", recommendations.size());
@@ -86,9 +89,9 @@ public class Main {
                     car.getMsrp(), 
                     car.getUsedMarketValue());
 
-            System.out.printf("    HP: %d | MPG: %d | Reliability: %s%n",
+            System.out.printf("    HP: %d | MPG: %s | Reliability: %s%n",
                     car.getHorsepower(),
-                    car.getMpgCombined(),
+                    car.getMpgAverage() == null ? "not assessed" : car.getMpgAverage(),
                     scoreText(car.getReliabilityScore()));
                     
             System.out.printf("    Drivetrain: %s | %d-cyl | %s | Aftermarket: %s%n",
@@ -121,6 +124,15 @@ public class Main {
                 System.out.println("    * " + note);
             }
             System.out.println();
+        }
+
+        // Cars left out for a stated reason (none in the demo fixtures): printed only when there are some.
+        if (!result.exclusions().isEmpty()) {
+            System.out.printf("Excluded with a reason: %d%n", result.exclusions().size());
+            for (Exclusion exclusion : result.exclusions()) {
+                System.out.printf("  %s %s %s %s: %s%n", exclusion.year(), exclusion.make(), exclusion.model(),
+                        exclusion.trim(), exclusion.message());
+            }
         }
     }
 

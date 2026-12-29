@@ -92,8 +92,8 @@ public final class CarSeedData {
                 new BigDecimal(f[7]),               // msrp
                 new BigDecimal(f[8]),               // used_market_value
                 Integer.parseInt(f[9]),             // horsepower
-                Integer.parseInt(f[10]),            // mpg_city
-                Integer.parseInt(f[11]),            // mpg_highway
+                optionalInt(f[10]),                 // mpg_city: empty = not assessed (never 0)
+                optionalInt(f[11]),                 // mpg_highway
                 Integer.parseInt(f[12]),            // reliability_score
                 Drivetrain.valueOf(f[13]),
                 Integer.parseInt(f[14]),            // engine_cylinders
@@ -102,5 +102,9 @@ public final class CarSeedData {
                 discontinued,
                 Integer.parseInt(f[17]),            // cargo_capacity_lbs
                 Integer.parseInt(f[18]));           // seating_capacity
+    }
+
+    private static Integer optionalInt(String value) {
+        return value.isBlank() ? null : Integer.parseInt(value);
     }
 }

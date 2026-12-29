@@ -89,7 +89,10 @@ public class CatalogueLoader {
             conn.setAutoCommit(false);              // start a transaction: nothing is visible until commit()
             try {
                 // Real data goes into the real catalogue (or a test database), never into the demo fixtures.
-                CatalogueInfo.require(conn, "loading the curated catalogue", Kind.REAL, Kind.TEST);
+                Kind kind = CatalogueInfo.require(conn, "loading the curated catalogue", Kind.REAL, Kind.TEST);
+                if (kind == Kind.REAL) {
+                    refuseUnsourcedMpg(cars);
+                }
                 int inserted = 0;
                 for (CuratedCar car : cars) {
                     if (loadOne(conn, car)) {
@@ -132,6 +135,19 @@ public class CatalogueLoader {
         }
     }
 
+    /**
+     * REAL catalogue MPG must come from a selected, OWNER-approved fuel-economy record (V5), never from the curated
+     * file. Refused before anything is written; the database refuses it too (fuel_economy_problems).
+     */
+    private static void refuseUnsourcedMpg(List<CuratedCar> cars) {
+        List<String> withMpg = cars.stream().filter(car -> car.mpgCity() != null || car.mpgHighway() != null)
+                .map(CuratedCar::id).toList();
+        if (!withMpg.isEmpty()) {
+            throw new IllegalArgumentException("REAL catalogue MPG needs a linked, approved fuel-economy record; "
+                    + "leave mpg_city and mpg_highway empty for: " + String.join(", ", withMpg));
+        }
+    }
+
     /** Writes one car (one configuration); true if the configuration is new. */
     private boolean loadOne(Connection conn, CuratedCar car) throws SQLException {
         int makeId = returningId(conn, UPSERT_MAKE, car.make(), car.makeDiscontinuedYear() != null,
@@ -170,8 +186,8 @@ public class CatalogueLoader {
         try (PreparedStatement stmt = conn.prepareStatement(UPSERT_SPECS)) {
             stmt.setInt(1, configurationId);
             stmt.setInt(2, car.horsepower());
-            stmt.setInt(3, car.mpgCity());
-            stmt.setInt(4, car.mpgHighway());
+            stmt.setObject(3, car.mpgCity(), Types.INTEGER);       // NULL stays NULL (not assessed)
+            stmt.setObject(4, car.mpgHighway(), Types.INTEGER);
             stmt.setInt(5, car.engineCylinders());
             stmt.setInt(6, car.seatingCapacity());
             stmt.setInt(7, car.cargoCapacityLbs());

@@ -3,7 +3,6 @@ package com.dealership.api;
 import com.dealership.api.dto.RecommendationRequest;
 import com.dealership.api.dto.RecommendationResponse;
 //import com.dealership.model.Car;
-import com.dealership.model.CarRecommendation;
 import com.dealership.preference.UserPreferences;
 import com.dealership.repository.CarRepository;
 import com.dealership.service.RecommendationEngine;
@@ -16,7 +15,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 
 @RestController
 @RequestMapping("/api")
@@ -33,8 +31,7 @@ public class RecommendationController {
     @PostMapping("/recommendations")
     public ResponseEntity<RecommendationResponse> recommend(@Valid @RequestBody RecommendationRequest request) {
         UserPreferences prefs = toUserPreferences(request);
-        List<CarRecommendation> results = engine.recommend(prefs);
-        return ResponseEntity.ok(RecommendationResponse.from(results));
+        return ResponseEntity.ok(RecommendationResponse.from(engine.recommendWithExclusions(prefs)));
     }
 
     @GetMapping("/cars/{id}")

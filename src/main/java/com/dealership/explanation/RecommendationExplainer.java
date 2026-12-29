@@ -2,6 +2,7 @@ package com.dealership.explanation;
 
 import com.dealership.model.Car;
 import com.dealership.model.Drivetrain;
+import com.dealership.model.Powertrain;
 import com.dealership.model.Transmission;
 import com.dealership.preference.Criterion;
 import com.dealership.preference.UserPreferences;
@@ -14,8 +15,10 @@ import java.math.BigDecimal;
 import java.time.Year;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Turns a {@link ScoreBreakdown} into sentences a shopper can read.
@@ -74,18 +77,46 @@ public class RecommendationExplainer {
                 .map(score -> describe(score, car, prefs, false))
                 .toList();
 
-        return new Explanation(strengths, drawbacks, notes(prefs, breakdown));
+        return new Explanation(strengths, drawbacks, notes(car, prefs, breakdown));
     }
 
     /**
      * What the match could not measure. Only criteria the user gave weight to are mentioned: one rated 0 changes
      * nothing. The wording keeps missing information apart from a poor score.
      */
-    static List<String> notes(UserPreferences prefs, ScoreBreakdown breakdown) {
+    static List<String> notes(Car car, UserPreferences prefs, ScoreBreakdown breakdown) {
         List<String> notes = new ArrayList<>();
-        if (breakdown.isComplete()) {
-            return notes;
+        if (!breakdown.isComplete()) {
+            notes.addAll(missingInformation(car, prefs, breakdown));
         }
+        // Preliminary EPA figures in use are always flagged (owner's wording, 2026-12-29).
+        if (car.getMpgAverage() != null && car.getFuelEconomyProvenance() != null
+                && car.getFuelEconomyProvenance().isPreliminary()) {
+            notes.add(PRELIMINARY_FIGURES);
+        }
+        return notes;
+    }
+
+    /** The owner's wording (2026-12-29) for a fuel-efficiency criterion that is not assessed. */
+    static final String UNVERIFIED_POWERTRAIN =
+            "Fuel efficiency has not been assessed because the vehicle's powertrain has not been verified.";
+    static final String ELECTRIC_NOT_COMPARED = "Fuel efficiency has not been assessed under the current matching "
+            + "model. Electric efficiency is recorded separately and is not compared directly with gasoline MPG.";
+    static final String NO_VERIFIED_MPG =
+            "Fuel efficiency has not been assessed because verified gasoline MPG is unavailable.";
+    static final String PRELIMINARY_FIGURES = "These are preliminary EPA figures and may be revised.";
+
+    /** Which of the three sentences applies: it depends on the verified powertrain. */
+    static String fuelEfficiencyNotAssessed(Car car) {
+        Powertrain powertrain = car.getPowertrain();
+        if (powertrain == null) {
+            return UNVERIFIED_POWERTRAIN;
+        }
+        return powertrain.usesGasolineMpg() ? NO_VERIFIED_MPG : ELECTRIC_NOT_COMPARED;
+    }
+
+    private static List<String> missingInformation(Car car, UserPreferences prefs, ScoreBreakdown breakdown) {
+        List<String> notes = new ArrayList<>();
         notes.add(String.format(Locale.US,
                 "%.1f%% demonstrated match. Best case %.1f%% if every missing assessment turned out as favourably as "
                         + "possible; that is a possibility, not a prediction. %.1f%% of your weighted priorities "
@@ -96,14 +127,43 @@ public class RecommendationExplainer {
                 continue;
             }
             if (score.assessment() == CriterionScore.Assessment.PARTLY_ASSESSED) {
-                notes.add("Fit for " + name(prefs.getPrimaryUseCase()) + " is only partly assessed: aftermarket "
-                        + "support is not assessed yet, so only the known parts add points");
+                notes.add(partlyAssessed(car, prefs));
+            } else if (score.criterion() == Criterion.FUEL_ECONOMY) {
+                notes.add(fuelEfficiencyNotAssessed(car));
             } else {
                 notes.add(reviewedName(score) + " not yet assessed. This is missing information, not a low score: "
                         + "it adds no points to the demonstrated match (" + importance(prefs, score) + ")");
             }
         }
         return notes;
+    }
+
+    /** The owner's wording (2026-12-29) when daily driving, primary or secondary, lacks verified gasoline MPG. */
+    static final String DAILY_DRIVING_FUEL_NOT_ASSESSED =
+            "Fit for daily driving is only partly assessed because fuel efficiency has not been assessed.";
+    /** The same, when aftermarket support (PROJECT or SHOW_CAR) is also missing. */
+    static final String DAILY_DRIVING_AFTERMARKET_AND_FUEL_NOT_ASSESSED = "Fit for daily driving is only partly "
+            + "assessed because aftermarket support and fuel efficiency have not been assessed.";
+
+    /**
+     * Why the use-case fit is only partly assessed. Missing fuel efficiency only matters through daily driving, so it
+     * gets the owner's daily-driving sentence whether daily driving is the primary or a secondary use case; missing
+     * aftermarket support alone keeps its existing sentence. Only the wording depends on this, never the score.
+     */
+    private static String partlyAssessed(Car car, UserPreferences prefs) {
+        Set<VehicleUseCase> useCases = EnumSet.of(prefs.getPrimaryUseCase());
+        if (prefs.getSecondaryUseCases() != null) {
+            useCases.addAll(prefs.getSecondaryUseCases());
+        }
+        boolean aftermarketMissing = car.getAftermarketSupport() == null
+                && (useCases.contains(VehicleUseCase.PROJECT) || useCases.contains(VehicleUseCase.SHOW_CAR));
+        boolean fuelMissing = car.getMpgAverage() == null && useCases.contains(VehicleUseCase.DAILY_DRIVING);
+        if (fuelMissing) {
+            return aftermarketMissing ? DAILY_DRIVING_AFTERMARKET_AND_FUEL_NOT_ASSESSED
+                    : DAILY_DRIVING_FUEL_NOT_ASSESSED;
+        }
+        return "Fit for " + name(prefs.getPrimaryUseCase()) + " is only partly assessed: aftermarket support is not "
+                + "assessed yet, so only the known parts add points";
     }
 
     private static String reviewedName(CriterionScore score) {
@@ -159,10 +219,14 @@ public class RecommendationExplainer {
         return priced + ", inside your " + money(min) + "-" + money(max) + " range";
     }
 
+    /**
+     * Only for an assessed criterion, so MPG is known. The figure is the city/highway average, so it is never called
+     * "combined": that word is kept for EPA's official combined MPG (the API's {@code mpgCombined}).
+     */
     private String describeFuelEconomy(Car car, UserPreferences prefs) {
-        int mpg = car.getMpgCombined();
+        int mpg = car.getMpgAverage();
         Integer preferred = prefs.getPreferredMinMpg();
-        String base = mpg + " mpg combined";
+        String base = mpg + " mpg (average of city and highway ratings)";
 
         if (preferred == null) {
             return base;

@@ -57,7 +57,7 @@ class CarSeedDataTest {
         assertEquals(0, new BigDecimal("24500").compareTo(civic.getMsrp()));
         assertEquals(0, new BigDecimal("22000").compareTo(civic.getUsedMarketValue()));
         assertEquals(158, civic.getHorsepower());
-        assertEquals(37, civic.getMpgCombined());
+        assertEquals(37, civic.getMpgAverage());
         assertEquals(88, civic.getReliabilityScore());
         assertEquals(Drivetrain.FWD, civic.getDrivetrain());
         assertEquals(Transmission.CVT, civic.getTransmission());

@@ -13,8 +13,8 @@ public class UseCaseScorer {
 
     /**
      * A use-case score that may be only partly known. Every component is known for most cars, so
-     * {@code demonstrated == potential}. When a component comes from a human-reviewed score that does not exist yet
-     * (aftermarket support in PROJECT and SHOW_CAR), that component demonstrates nothing and could be up to 100:
+     * {@code demonstrated == potential}. When a component is not assessed (aftermarket support in PROJECT and
+     * SHOW_CAR; verified gasoline MPG in DAILY_DRIVING), that component demonstrates nothing and could be up to 100:
      * {@code demonstrated} counts only the known components, {@code potential} counts the missing one at 100. The
      * missing component is never given a value of its own.
      */
@@ -37,7 +37,7 @@ public class UseCaseScorer {
     /** The demonstrated and potential score for one use case. */
     public Bounds bounds(Car car, VehicleUseCase useCase) {
         return switch (useCase) {
-            case DAILY_DRIVING -> exact(scoreDailyDriving(car));
+            case DAILY_DRIVING -> scoreDailyDriving(car);
             case PROJECT -> scoreProject(car);
             case RACE -> exact(scoreRace(car));
             case TRACK -> exact(scoreTrack(car));
@@ -92,11 +92,17 @@ public class UseCaseScorer {
     // and it matters equally for every purpose. Counting it here too meant a user who rated
     // reliability 0 still had it scored through their use case.
 
-    private double scoreDailyDriving(Car car) {
-        double mpg = scaleMpg(car.getMpgCombined(), 20, 50);
+    // MPG may not be assessed (null: no verified gasoline MPG, e.g. a BEV or PHEV). Then it demonstrates nothing and
+    // could be up to 100, like aftermarket support below; no MPG is invented and no arithmetic is done on it.
+    private Bounds scoreDailyDriving(Car car) {
         double bodyStyle = bodyStyleScore(car.getBodyStyle(),
                 EnumSet.of(BodyStyle.SEDAN, BodyStyle.HATCHBACK, BodyStyle.CROSSOVER), 70);
-        return average(mpg, bodyStyle);
+        Integer mpgAverage = car.getMpgAverage();
+        if (mpgAverage == null) {
+            return averageWithUnassessed(null, bodyStyle);
+        }
+        double mpg = scaleMpg(mpgAverage, 20, 50);
+        return exact(average(mpg, bodyStyle));
     }
 
     // Aftermarket support may not be assessed yet (null). Then it demonstrates nothing and could be up to 100;

@@ -20,8 +20,10 @@ public class Car {
     private final BigDecimal msrp;
     private final BigDecimal usedMarketValue;
     private final int horsepower;
-    private final int mpgCity;
-    private final int mpgHighway;
+    // Gasoline MPG (window-sticker city and highway), both or neither. null = not assessed: no verified gasoline MPG
+    // (always the case for a BEV or PHEV, option A). Never 0, never estimated, never MPGe.
+    private final Integer mpgCity;
+    private final Integer mpgHighway;
     private final Integer reliabilityScore;   // 1-100, or null: not assessed yet (see CURATION.md)
     private final Drivetrain drivetrain;
     private final int engineCylinders;
@@ -30,7 +32,12 @@ public class Car {
     private final boolean discontinuedMake;
     private final int cargoCapacityLbs;
     private final int seatingCapacity;
+    // From the selected fuel-economy record (V5); all null when there is none, e.g. fixture data.
+    private final Powertrain powertrain;
+    private final Integer mpgCombinedOfficial;          // EPA's own combined figure, GASOLINE/CONVENTIONAL_HYBRID only
+    private final FuelEconomyProvenance fuelEconomyProvenance;
 
+    /** A car without a fuel-economy source record: its MPG, if any, is fixture data. */
     public Car(
             String id,
             String make,
@@ -41,8 +48,8 @@ public class Car {
             BigDecimal msrp,
             BigDecimal usedMarketValue,
             int horsepower,
-            int mpgCity,
-            int mpgHighway,
+            Integer mpgCity,
+            Integer mpgHighway,
             Integer reliabilityScore,
             Drivetrain drivetrain,
             int engineCylinders,
@@ -51,6 +58,54 @@ public class Car {
             boolean discontinuedMake,
             int cargoCapacityLbs,
             int seatingCapacity) {
+        this(id, make, model, trim, year, bodyStyle, msrp, usedMarketValue, horsepower, mpgCity, mpgHighway,
+                reliabilityScore, drivetrain, engineCylinders, transmission, aftermarketSupport, discontinuedMake,
+                cargoCapacityLbs, seatingCapacity, null, null, null);
+    }
+
+    /**
+     * A car with its fuel-economy source: the selected record's powertrain, EPA's official combined MPG and the
+     * record's provenance (each null when absent).
+     *
+     * @throws IllegalArgumentException if only one of city and highway MPG is given, or official combined MPG is
+     *                                  given without provenance
+     */
+    public Car(
+            String id,
+            String make,
+            String model,
+            String trim,
+            int year,
+            BodyStyle bodyStyle,
+            BigDecimal msrp,
+            BigDecimal usedMarketValue,
+            int horsepower,
+            Integer mpgCity,
+            Integer mpgHighway,
+            Integer reliabilityScore,
+            Drivetrain drivetrain,
+            int engineCylinders,
+            Transmission transmission,
+            Integer aftermarketSupport,
+            boolean discontinuedMake,
+            int cargoCapacityLbs,
+            int seatingCapacity,
+            Powertrain powertrain,
+            Integer mpgCombinedOfficial,
+            FuelEconomyProvenance fuelEconomyProvenance) {
+        if ((mpgCity == null) != (mpgHighway == null)) {
+            throw new IllegalArgumentException(id + ": city and highway MPG go together (both or neither)");
+        }
+        if (mpgCombinedOfficial != null && fuelEconomyProvenance == null) {
+            throw new IllegalArgumentException(id + ": official combined MPG needs its source record");
+        }
+        // EPA's official combined MPG is a gasoline figure: a BEV has none, and a PHEV's gasoline-mode combined MPG
+        // is not its official combined MPG (option A). An unverified powertrain can't carry one either.
+        if (mpgCombinedOfficial != null && (powertrain == null || !powertrain.usesGasolineMpg())) {
+            throw new IllegalArgumentException(id + ": official combined MPG applies only to a GASOLINE or "
+                    + "CONVENTIONAL_HYBRID record, not to " + (powertrain == null ? "an unverified powertrain"
+                    : powertrain));
+        }
         this.id = id;
         this.make = make;
         this.model = model;
@@ -70,6 +125,9 @@ public class Car {
         this.discontinuedMake = discontinuedMake;
         this.cargoCapacityLbs = cargoCapacityLbs;
         this.seatingCapacity = seatingCapacity;
+        this.powertrain = powertrain;
+        this.mpgCombinedOfficial = mpgCombinedOfficial;
+        this.fuelEconomyProvenance = fuelEconomyProvenance;
     }
 
     public String getId() {
@@ -109,16 +167,49 @@ public class Car {
         return horsepower;
     }
 
-    public int getMpgCity() {
+    /** Gasoline city MPG, or null if not assessed. */
+    public Integer getMpgCity() {
         return mpgCity;
     }
 
-    public int getMpgHighway() {
+    /** Gasoline highway MPG, or null if not assessed. */
+    public Integer getMpgHighway() {
         return mpgHighway;
     }
 
-    public int getMpgCombined() {
+    /**
+     * The plain average of city and highway MPG, {@code (city + highway) / 2} in whole numbers: what the scorer and
+     * the minimum-MPG filter use. It is <b>not</b> EPA's combined figure (a 55/45 harmonic weighting, see
+     * {@link #getMpgCombinedOfficial()}). Null when MPG is not assessed: no arithmetic is done on missing MPG.
+     */
+    public Integer getMpgAverage() {
+        if (mpgCity == null || mpgHighway == null) {
+            return null;
+        }
         return (mpgCity + mpgHighway) / 2;
+    }
+
+    /** EPA's official combined MPG from the selected source record; null when there is none. Not used for scoring. */
+    public Integer getMpgCombinedOfficial() {
+        return mpgCombinedOfficial;
+    }
+
+    /** The selected source record's powertrain class; null when unverified (no record, or unclassified). */
+    public Powertrain getPowertrain() {
+        return powertrain;
+    }
+
+    /** Where the published fuel economy comes from; null when there is no source record. */
+    public FuelEconomyProvenance getFuelEconomyProvenance() {
+        return fuelEconomyProvenance;
+    }
+
+    /** Where the MPG comes from, or null when there is no MPG. */
+    public MpgSource getMpgSource() {
+        if (mpgCity == null) {
+            return null;
+        }
+        return fuelEconomyProvenance != null ? MpgSource.SOURCE_RECORD : MpgSource.FIXTURE;
     }
 
     /** The approved reliability score (1-100), or null if this configuration has not been assessed yet. */
