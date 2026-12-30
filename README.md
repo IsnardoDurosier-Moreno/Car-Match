@@ -1,6 +1,6 @@
 # Car Dealership Recommendation System
 
-A Java-based car recommendation engine that ranks vehicles against user preferences using weighted scoring. Built in four phases: recommendation engine, SQL database, JDBC integration, and REST API.
+A Java-based car recommendation engine that ranks vehicles against user preferences using weighted scoring. It is being built stage by stage (see [ROADMAP.md](ROADMAP.md)): the engine, a PostgreSQL catalogue with JDBC access, an import pipeline for vehicle data, and a Spring Boot REST API.
 
 ## Requirements
 
@@ -13,8 +13,10 @@ A Java-based car recommendation engine that ranks vehicles against user preferen
 ### Run tests
 
 ```bash
-mvn test
+mvn -q -B clean test
 ```
+
+Always include `clean`: an IDE build can leave old compiled classes in `target/` that make tests pass or fail for the wrong reason.
 
 The database tests (`JdbcCarRepositoryTest`, `RepositoryParityTest`, `SchemaTest`, `SeedConsistencyTest`, `JoinPracticeTest`, `CatalogueUpgradeTest`, `CatalogueKindTest`, `DatabaseMigrationsTest`, and the `etl` loader, importer, and publisher tests) run against a local PostgreSQL server, using `DB_URL`, `DB_USER`, and `DB_PASSWORD` (same defaults as the app). They create and drop their own databases (every name ends in `_test`), build them with the real migrations, and never touch your data. Without a reachable server they are skipped, not failed. Docker is not needed.
 
@@ -54,6 +56,18 @@ mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -De
 ```
 
 Never drop `car_dealership` to rebuild it: from Stage 5 on it holds human-reviewed records. Back it up with `pg_dump -Fc` before any change.
+
+### Before any import: back up
+
+Imports run only when you start them by command; the app and the API never import. Every import checks the target database's kind first, and loading the same input twice changes nothing (see [ARCHITECTURE.md](ARCHITECTURE.md#import-flow-etl)). Even so, back up the target database before an import or any schema change, and check that the backup restores:
+
+```bash
+pg_dump -U postgres -h localhost -Fc -f backups/car_dealership-YYYY-MM-DD-before-<what>.dump car_dealership
+psql -U postgres -h localhost -d postgres -c "CREATE DATABASE restore_check_test"
+pg_restore -U postgres -h localhost -d restore_check_test backups/car_dealership-YYYY-MM-DD-before-<what>.dump
+```
+
+Compare row counts between the two databases, then drop `restore_check_test`. Use the same commands with `car_dealership_demo` for the demo database. `backups/` is git-ignored.
 
 ### Importing real vehicle data (Stage 5)
 
@@ -115,7 +129,7 @@ Practice queries on the schema (JOINs, GROUP BY, window functions, and more) are
 
 See also [ROADMAP.md](ROADMAP.md), [PROGRESS.md](PROGRESS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [SCORING.md](SCORING.md) (how match percentages are calculated), [DATA_SOURCES.md](DATA_SOURCES.md) (where vehicle data comes from), and [CURATION.md](CURATION.md) (how reliability and aftermarket scores are reviewed).
 
-### CLI demo (Phase 1)
+### CLI demo
 
 ```bash
 mvn exec:java -Dexec.mainClass="com.dealership.Main"
@@ -124,7 +138,7 @@ mvn exec:java -Dexec.mainClass="com.dealership.Main"
 To run the same demo on PostgreSQL (`car_dealership_demo`; see JDBC Mode below), set `REPOSITORY_TYPE=jdbc` first.
 In PowerShell: `$env:REPOSITORY_TYPE = "jdbc"`. The recommendations are identical in both modes.
 
-### REST API (Phase 4)
+### REST API
 
 ```bash
 mvn spring-boot:run
@@ -247,7 +261,7 @@ Scoring weights (configurable via `ScoringWeights`):
 | Reliability | 10% |
 | Aftermarket support | 5% |
 
-Reliability score: 0 = least reliable, 100 = most reliable.
+These are the default weights. A user's importance ratings (0-10) change them. Reliability and aftermarket support are 1-100 scores from human-reviewed assessments, where 100 is best. A criterion with no score is not assessed: it adds no points and never counts as a 0 (see [SCORING.md](SCORING.md)).
 
 ## Project Structure
 
@@ -255,19 +269,25 @@ Reliability score: 0 = least reliable, 100 = most reliable.
 src/main/java/com/dealership/
 ├── model/          # Car, enums, CarRecommendation
 ├── preference/     # UserPreferences, VehicleUseCase
+├── policy/         # DealershipPolicy (rules for every user)
 ├── filter/         # CarFilter (hard constraints)
 ├── scoring/        # RecommendationScorer, ScoringWeights
+├── explanation/    # RecommendationExplainer (strengths and drawbacks)
 ├── usecase/        # UseCaseScorer (per use-case rules)
 ├── repository/     # CarRepository, InMemory, JDBC
 ├── service/        # RecommendationEngine
-├── config/         # DatabaseConfig, AppConfig
+├── config/         # DatabaseConfig, DatabaseMain (migrations), AppConfig
+├── etl/            # importers and publishing commands (ImportMain, FuelEconomyImportMain, PublishAssessmentMain)
 ├── api/            # REST controller and DTOs
 └── Main.java       # CLI demo
+
+src/main/resources/db/migration/   # Flyway migrations (V1, V2, ...)
+data/curated/                      # hand-curated real catalogue (cars.csv)
+data/sources/                      # committed source manifests (fuel-economy-sources.json)
+data/raw/                          # downloaded and fetched files, git-ignored
+sql/                               # psql scripts: assessments, practice queries
 ```
 
-## Phases
+## Stages
 
-1. **Java recommendation engine** — weighted scoring with in-memory data
-2. **SQL database** — normalized schema for makes, models, years, trims, specs, pricing
-3. **JDBC** — `JdbcCarRepository` with HikariCP connection pooling
-4. **REST API** — Spring Boot endpoints for recommendations
+The project follows ten stages, listed in [ROADMAP.md](ROADMAP.md): setup, recommendation engine, SQL and database design, JDBC, backend architecture, vehicle data import, REST API, users and saved data, frontend, and refinement. [PROGRESS.md](PROGRESS.md) holds each stage's checklist, the decisions made along the way, and a log.

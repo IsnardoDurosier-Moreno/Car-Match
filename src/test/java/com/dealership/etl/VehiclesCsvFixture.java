@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -97,11 +98,22 @@ final class VehiclesCsvFixture {
         return value.contains(",") ? "\"" + value + "\"" : value;
     }
 
-    /** Writes the lines as vehicles.csv (CRLF, like the real file) inside {@code dir/vehicles.csv.zip}. */
+    /**
+     * The zip entry's fixed modification time. Without it, Java stamps the current time (2-second resolution) into
+     * the zip, so the same lines written twice could give different bytes, a different SHA-256, and a "new" source.
+     */
+    static final LocalDateTime ENTRY_TIME = LocalDateTime.of(2026, 11, 29, 15, 58, 2);
+
+    /**
+     * Writes the lines as vehicles.csv (CRLF, like the real file) inside {@code dir/vehicles.csv.zip}. The same lines
+     * always give the same bytes, as re-reading the same file on disk does.
+     */
     static Path zip(Path dir, List<String> lines) throws IOException {
         Path zip = dir.resolve("vehicles.csv.zip");
         try (OutputStream out = Files.newOutputStream(zip); ZipOutputStream z = new ZipOutputStream(out)) {
-            z.putNextEntry(new ZipEntry("vehicles.csv"));
+            ZipEntry entry = new ZipEntry("vehicles.csv");
+            entry.setTimeLocal(ENTRY_TIME);
+            z.putNextEntry(entry);
             z.write(csvBytes(lines));
             z.closeEntry();
         }

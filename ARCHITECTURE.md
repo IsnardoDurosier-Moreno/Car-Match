@@ -17,6 +17,21 @@ descending by score, and assigns ranks.
 
 The full scoring method (formulas, constants, worked examples, limitations) is in [SCORING.md](SCORING.md).
 
+The data reaches PostgreSQL by a separate path, run by hand. A recommendation request only reads the database. It
+never fetches from an outside source and never writes:
+
+```
+ offline, by command (etl)                                    per request (read only)
+ ─────────────────────────                                    ───────────────────────
+ data/curated/cars.csv ─┐                                          ┌──► JdbcCarRepository ──► RecommendationEngine
+ NHTSA API ─────────────┼──► extract ──► transform ──► load ──► PostgreSQL
+ data/raw/fueleconomy/ ─┘      │            │          │       (REAL, DEMO or TEST catalogue)
+                            raw files    rejects    report
+                            kept         with reasons
+```
+
+The import steps are described under [Import flow (ETL)](#import-flow-etl), and README explains how to run them.
+
 ## Packages (`com.dealership`)
 
 | Package | Responsibility | Depends on Spring? |
@@ -343,6 +358,30 @@ fuel_economy_suspensions (one of: source, record, mapping)       fuel_economy_ev
   the application, not a hostile one; a separate login role is a later step.
 
 ### Import flow (ETL)
+
+Rules shared by every importer:
+
+- **By command only.** `ImportMain` and `FuelEconomyImportMain` are run by hand (README, "Importing"). The app never
+  imports. A user request never triggers a fetch, so a slow or failing source can't slow down or break a
+  recommendation.
+- **Extract, transform, load are separate steps.** Extract reads a file or an HTTP response and nothing else. Transform
+  is pure Java (no database, no network), so it is tested on saved samples. Load is the only step that writes. It
+  checks the catalogue kind before writing (`CatalogueInfo.require`): `CatalogueLoader` accepts only REAL or TEST,
+  `FuelEconomyImporter` only DEMO or TEST. In `ImportMain` the NHTSA step runs only after the catalogue load has
+  passed that check.
+- **Raw input is kept.** Successful NHTSA responses go under `data/raw/nhtsa/`, and the fuel-economy file sits in
+  `data/raw/fueleconomy/` (both git-ignored). The fuel-economy file is also pinned by its committed manifest. An
+  import can be re-checked against exactly what was read.
+- **Re-runs change nothing.** Loads are upserts keyed on natural identities (public id, `(builder, engine_code)`, a
+  file's SHA-256, a model year). Importing the same input twice leaves the same data. The curated catalogue and each
+  fuel-economy import each run in one transaction, so a failure leaves the database as it was. NHTSA counts are
+  stored one at a time: a failed request stores nothing and keeps any earlier count for that make, model and year,
+  and a re-run refreshes `fetched_at`.
+- **Nothing is guessed.** A failed request is a failure, never a zero. An unknown value stays NULL. A row that can't
+  be understood is rejected with its reasons, or, for the fuel-economy file, refuses the whole file. In the REAL
+  catalogue, scores and MPG reach `car_specs` only through a human-approved assessment or mapping. The DEMO
+  fixtures carry made-up values.
+- **Every run prints a report:** what was loaded, what was rejected and why, what is missing.
 
 ```
 data/curated/cars.csv ──CuratedCatalogueReader──► valid rows ──CatalogueLoader (one transaction, upserts)──► catalogue tables
