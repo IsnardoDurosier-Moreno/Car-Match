@@ -163,6 +163,52 @@ class CatalogueKindTest {
     }
 
     @Test
+    void recreateDemoKeepsADemoWithFuelEconomyMappingsUnlessForced() throws Exception {
+        DbSettings target = settings(NAME);
+        TestDatabase.emptyDatabase(NAME);
+        DemoCatalogue.recreate(target);
+        DataSource demo = TestDatabase.existing(NAME);
+        proposeAMadeUpMapping(demo);
+
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> DemoCatalogue.recreate(target));
+        assertEquals(NAME + " holds 1 fuel-economy mapping(s) (proposals or decisions), which a rebuild would lose "
+                + "and re-importing can't recreate; refusing to drop it. Run recreate-demo --force to drop them "
+                + "anyway.", e.getMessage());
+        assertEquals(1, count(demo, "fuel_economy_mappings"), "left untouched");
+
+        assertEquals(44, DemoCatalogue.recreate(target, true));
+        assertEquals(0, count(TestDatabase.existing(NAME), "fuel_economy_mappings"), "forced: rebuilt from nothing");
+    }
+
+    @Test
+    void forceNeverDropsADatabaseThatIsNotADemoCatalogue() throws Exception {
+        DataSource testKind = TestDatabase.freshDatabase(NAME);
+        execute(testKind, "INSERT INTO makes (name) VALUES ('Kept')");
+
+        assertThrows(IllegalStateException.class, () -> DemoCatalogue.recreate(settings(NAME), true));
+        assertEquals(1, count(testKind, "makes"), "left untouched");
+    }
+
+    /** A made-up source, record and PROPOSED mapping for the demo's c001, written as psql would. */
+    private static void proposeAMadeUpMapping(DataSource db) throws SQLException {
+        try (Connection c = db.getConnection(); Statement stmt = c.createStatement()) {
+            c.setAutoCommit(false);
+            stmt.execute("INSERT INTO fuel_economy_sources (source_kind, original_url, retrieved_at, sha256, "
+                    + "size_bytes, approved_use, limitations, notes) VALUES ('FUELECONOMY_GOV_LIVE', "
+                    + "'https://example.org/test.csv', now(), repeat('a', 64), 1, 'DEVELOPMENT_ONLY', 'test', 'test')");
+            stmt.execute("INSERT INTO fuel_economy_source_years (source_id, model_year, year_status, status_evidence, "
+                    + "checked_at) VALUES (currval('fuel_economy_sources_id_seq'), 2024, 'NOT_STATED', 'test', now())");
+            stmt.execute("INSERT INTO fuel_economy_records (source_id, model_year, make_text, model_text, powertrain, "
+                    + "powertrain_evidence, value_kind, raw_row) VALUES (currval('fuel_economy_sources_id_seq'), "
+                    + "2024, 'Example', 'Sedan', 'GASOLINE', 'test', 'AS_PUBLISHED', '{}')");
+            stmt.execute("SELECT assessment_act_as('RESEARCHER', 'Test Researcher', 'test')");
+            stmt.execute("SELECT propose_fuel_economy_mapping((SELECT id FROM configurations WHERE public_id = "
+                    + "'c001'), currval('fuel_economy_records_id_seq')::int, 'trims', 'engine')");
+            c.commit();
+        }
+    }
+
+    @Test
     void recreateDemoRefusesTheRealCatalogueByName() {
         IllegalStateException e = assertThrows(IllegalStateException.class,
                 () -> DemoCatalogue.recreate(settings(DatabaseConfig.REAL_DATABASE)));

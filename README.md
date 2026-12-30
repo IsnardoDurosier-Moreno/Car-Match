@@ -25,7 +25,7 @@ Each kind of data has its own database, and each database records its kind once,
 | Database | Kind | Holds | Used by default by |
 |---|---|---|---|
 | `car_dealership` | REAL | the real catalogue; starts empty | `ImportMain`, `PublishAssessmentMain`, `DatabaseMain` |
-| `car_dealership_demo` | DEMO | the made-up fixtures in `src/main/resources/db/cars.csv` | `Main` and the Spring app (with `REPOSITORY_TYPE=jdbc`) |
+| `car_dealership_demo` | DEMO | the made-up fixtures in `src/main/resources/db/cars.csv`, and development-only fuel-economy sources | `Main`, the Spring app (with `REPOSITORY_TYPE=jdbc`), `FuelEconomyImportMain` |
 | `*_test` | TEST | throwaway test data | the tests |
 
 `DB_URL`, when set, overrides the default for every program. Whatever the database, the writers check its kind first: the fixtures are refused in a REAL catalogue, curated imports and assessment publishing are refused in the DEMO one, and every program refuses a database whose kind is not set.
@@ -42,7 +42,7 @@ mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -De
 mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="recreate-demo"
 ```
 
-`recreate-demo` drops and rebuilds `car_dealership_demo` from the fixtures (create, migrate, `init DEMO`, load). It refuses to drop a database that isn't already a DEMO catalogue. The app and the import commands never migrate; they refuse to start until the schema is up to date and the kind is set.
+`recreate-demo` drops and rebuilds `car_dealership_demo` from the fixtures (create, migrate, `init DEMO`, load). It refuses to drop a database that isn't already a DEMO catalogue, and, unless you add `--force` (`-Dexec.args="recreate-demo --force"`), one that holds fuel-economy mappings: proposals and decisions are human work that re-importing can't recreate. Imported fuel-economy sources are lost too; re-import them afterwards. The app and the import commands never migrate; they refuse to start until the schema is up to date and the kind is set.
 
 Setting up both databases on a new machine:
 
@@ -72,6 +72,42 @@ mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.PublishAssessmentMa
 mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.PublishAssessmentMain -Dexec.args="withdraw <assessment id> '<owner name>' '<reason>'"
 mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.PublishAssessmentMain -Dexec.args="check"
 ```
+
+### Importing fuel economy (Stage 5, development only)
+
+Fuel economy comes from saved EPA files, never from a live request. Until licensing and redistribution are resolved, the files are **development-only**: V5 allows them only in DEMO and TEST catalogues, so the importer works on `car_dealership_demo` (or `DB_URL`) and the real catalogue's MPG stays not assessed. Each accepted file has an entry in [data/sources/fuel-economy-sources.json](data/sources/fuel-economy-sources.json): its URLs, snapshot and retrieval times, expected size and SHA-256 (of the zip and of the CSV inside), the source's own date, and each model year's status as the source states it. The importer refuses any file that doesn't match its entry. The files themselves are never committed (`data/raw/` is git-ignored). Background: [FUEL_ECONOMY_DATA_SOURCES.md](FUEL_ECONOMY_DATA_SOURCES.md).
+
+1. **Download** the approved archived snapshot once, in a browser (the Wayback Machine refuses automated downloads), and save it as `data/raw/fueleconomy/vehicles.csv.zip`:
+   https://web.archive.org/web/20261129155802id_/https://www.fueleconomy.gov/feg/epadata/vehicles.csv.zip
+2. **Import** the model years you need; without `--years` it loads every model year in the target catalogue. It runs in one transaction, and importing again skips the years already loaded:
+
+   ```bash
+   mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.FuelEconomyImportMain -Dexec.args="import fueleconomy-gov-vehicles-2026-11-29"
+   mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.FuelEconomyImportMain -Dexec.args="import fueleconomy-gov-vehicles-2026-11-29 --years 2023,2024"
+   ```
+
+   The report lists the records per model year and powertrain class, the unclassified rows (by `atvType` and fuel types), mild hybrids, and where drivetrain, transmission or cylinders stayed NULL with the source's own text.
+3. **Research** a configuration: `candidates` lists the records of its model year whose stated facts don't conflict with it (`--all` shows the conflicts too) and marks NULL facts that need a written resolution. `--search` filters by make or model text; names are only a search aid, never the reason for a mapping. The gear count is shown from the source's transmission text:
+
+   ```bash
+   mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.FuelEconomyImportMain -Dexec.args="candidates c001 --search civic"
+   ```
+
+4. **Propose** a mapping, as the OWNER or a RESEARCHER, with the trim-coverage and engine notes (and a resolution for each NULL fact). Nothing is ever proposed automatically:
+
+   ```bash
+   mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.FuelEconomyImportMain -Dexec.args="propose c001 <record id> RESEARCHER '<name>' --trim-coverage '<note>' --engine '<note>'"
+   ```
+
+5. **Approve and publish** (OWNER only, in psql, in one transaction). Approval is refused unless the configuration has an evidenced powertrain claim and every fact agrees; publishing copies the record's city and highway MPG exactly (BEV and PHEV: none):
+
+   ```sql
+   BEGIN;
+   SELECT assessment_act_as('OWNER', '<owner name>', '<note>');
+   SELECT approve_fuel_economy_mapping(<mapping id>, '<why>');   -- or reject_fuel_economy_mapping
+   SELECT select_fuel_economy_mapping(<mapping id>);
+   COMMIT;
+   ```
 
 The demo fixtures live in one place, `src/main/resources/db/cars.csv`: the in-memory repository reads it, and `recreate-demo` (or `load_seed.sql` in psql) loads it into `car_dealership_demo`. `SeedConsistencyTest` checks both give the same cars.
 

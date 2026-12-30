@@ -32,10 +32,10 @@ The full scoring method (formulas, constants, worked examples, limitations) is i
 | `repository` | `CarRepository` interface; `InMemoryCarRepository`, `JdbcCarRepository`, `CarRowMapper`, `ExcludedMakesCarRepository` (policy decorator), `CarSeedData` (reads `cars.csv`) | No |
 | `config` | `DatabaseConfig` (plain Java), `AppConfig` (Spring wiring) | `AppConfig` only |
 | `api` | REST controller, DTOs, exception handler | Yes |
-| `etl` | Stage 5 importer: `NhtsaClient`, `CuratedCatalogueReader`, `CatalogueLoader`, `NhtsaImporter`, `ImportReport`, `AssessmentPublisher`; commands `ImportMain`, `PublishAssessmentMain` | No |
+| `etl` | Stage 5 importer: `NhtsaClient`, `CuratedCatalogueReader`, `CatalogueLoader`, `NhtsaImporter`, `ImportReport`, `AssessmentPublisher`; fuel economy: `FuelEconomySourceManifest`, `FuelEconomySourceFile`, `FuelEconomyGovVehicles`, `FuelEconomyImporter`, `FuelEconomyImportReport`, `FuelEconomyMappingResearch`; commands `ImportMain`, `PublishAssessmentMain`, `FuelEconomyImportMain` | No |
 
 Entry points: `Main` (console demo, no Spring), `CarDealershipApplication` (Spring Boot), and the import commands
-`ImportMain` and `PublishAssessmentMain` (run by hand, never during a user request).
+`ImportMain`, `PublishAssessmentMain` and `FuelEconomyImportMain` (run by hand, never during a user request).
 
 ## Design decisions
 
@@ -280,7 +280,7 @@ functions; Java (`AssessmentPublisher`, `PublishAssessmentMain`) only names the 
 
 `V5__powertrain_fuel_economy.sql` makes MPG nullable (NULL = not assessed, never 0) and records where every published
 figure comes from. As in V3 and V4, the rules are triggers and functions in PostgreSQL, so they hold for every writer.
-PR B (the importer) will write the source tables; V5 itself imports nothing.
+V5 itself imports nothing; `FuelEconomyImportMain` writes the source tables (see "Fuel-economy import" below).
 
 ```
 fuel_economy_sources ──1:N──► fuel_economy_source_years (the source's own FINAL / PRELIMINARY / NOT_STATED per year)
@@ -364,6 +364,55 @@ sql/record_assessment.sql ──► DRAFT ─submit─► PROPOSED ──sql/dec
   and never touches the two scores. A known engine becomes (or reuses) one `engines` row. Importing the same file
   twice changes nothing.
 
+#### Fuel-economy import
+
+```
+data/sources/fuel-economy-sources.json (committed: URLs, snapshot, retrieval, size + SHA-256, year statuses)
+        │
+data/raw/fueleconomy/vehicles.csv.zip ──FuelEconomySourceFile (zip and entry size + SHA-256)──► lines
+        ──FuelEconomyGovVehicles (classify, normalise, exact values; any surprise refuses the file)──► vehicles
+        ──FuelEconomyImporter (DEMO or TEST; one transaction; years already loaded are skipped)──► fuel_economy_*
+        └──► FuelEconomyImportReport
+
+FuelEconomyMappingResearch: candidates (search aid) ─► propose (OWNER or RESEARCHER) ─► PROPOSED mapping
+        ──OWNER in psql: approve_fuel_economy_mapping, select_fuel_economy_mapping──► car_specs MPG + mapping id
+```
+
+- **Provenance lives in git.** `FuelEconomySourceManifest` reads the committed manifest; nothing about a source is
+  typed on the command line. The file is downloaded once by hand (README) into the git-ignored `data/raw/`; the
+  importer never touches the network and refuses a file whose size or SHA-256 (zip or CSV entry) differs.
+- **Only `vehicles.csv`, only what it says.** EPA Trends is deferred (owner, 2026-12-30). The header must be exactly
+  the 84 known columns; a row of the wrong width, a duplicate id, a fractional or non-numeric label figure or an
+  unknown date refuses the whole file, because the file would not be understood.
+- **Powertrain** comes from `atvType`, `fuelType1` and `fuelType2` only (the source's own classification), never from
+  names: GASOLINE (no `atvType`, a gasoline `fuelType1`, no `fuelType2`), CONVENTIONAL_HYBRID (`Hybrid`, gasoline),
+  BEV (`EV`, Electricity), PHEV (`Plug-in Hybrid`, gasoline + Electricity). Everything else (FFV, diesel, CNG,
+  bi-fuel, fuel cell, inconsistent combinations) is unclassified: raw row kept, no values. Mild hybrids follow EPA's
+  `atvType = Hybrid`; `eng_dscr` is in the evidence and the report counts them.
+- **Normalisation, never guessed.** Drive: Front/Rear/All-Wheel Drive, 4-Wheel Drive and Part-time 4-Wheel Drive map;
+  '4-Wheel or All-Wheel Drive', '2-Wheel Drive' and blank stay NULL. Transmission: MANUAL ('Manual N-spd'),
+  AUTOMATIC ('Automatic N-spd', '(SN)', '(A2)'), CVT ('(AV-SN)', '(variable gear ratios)'); single-speed '(A1)',
+  automated manuals '(AM…)', '(L…)', blank and unseen shapes stay NULL. Nothing becomes DCT. A NULL fact needs a
+  written resolution in the mapping. The gear count is not stored; `candidates` shows it from the raw text.
+- **Values** are the source's exact text as `NUMERIC` (BEV kWh/100 mi, for instance, is unrounded: 39.6698), with the
+  source field and unit. Per class: gasoline and hybrid `city08`/`highway08`/`comb08` as GASOLINE_MPG; BEV MPGe
+  (`city08`…), kWh/100 mi (`cityE`…) and range (`range`); PHEV gasoline-mode MPG (`city08`…), electric MPGe
+  (`cityA08`…), composite MPGe (`phevCity`…) and electric range (`rangeA`). A 0 or a blank is "not given": no row.
+  Fields the research did not define (PHEV `range` and `cityE`…, `rangeCity`/`rangeHwy`) are not stored; they stay in
+  `raw_row`.
+- **Year status** is the manifest's, as the source states it: MY2027 PRELIMINARY (the download page's label), every
+  other year NOT_STATED. Nothing is inferred as FINAL.
+- **Re-runs.** One file is one source row, found again by SHA-256; a model year is loaded whole or not at all, so
+  importing again changes nothing and more years can be added later. A recorded file whose manifest provenance
+  changed is refused.
+- **Mappings are proposed by hand.** `candidates` lists the configuration's model year and marks conflicting facts
+  (hidden unless `--all`) and NULL facts that need a resolution; its text filter is a parameterised, literal search
+  of make and model, a search aid only. The authority at approval is `fuel_economy_mapping_fact_problems` in
+  PostgreSQL. `propose` sets the actor (`assessment_act_as`) and calls `propose_fuel_economy_mapping` in one
+  transaction. Approval and publishing stay with the OWNER in psql.
+- **Demo rebuilds.** `recreate-demo` refuses while the demo holds fuel-economy mappings, unless `--force`; imported
+  sources can be re-imported, human proposals and decisions can't.
+
 ### Migrations (Flyway)
 
 Human-reviewed assessments can't be reloaded from a file, so schema changes are versioned before any are entered.
@@ -423,7 +472,7 @@ leaves it empty and every program refuses the database until it is set.
 | Kind | Database | Allowed writers |
 |---|---|---|
 | REAL | `car_dealership` (starts empty) | `CatalogueLoader` (`ImportMain`), `AssessmentPublisher`, `record_assessment.sql`, `decide_assessment.sql` |
-| DEMO | `car_dealership_demo` | the fixture loader (`seed_cars.sql`, `recreate-demo`); development-only fuel-economy sources (V5) |
+| DEMO | `car_dealership_demo` | the fixture loader (`seed_cars.sql`, `recreate-demo`); development-only fuel-economy sources (V5), written by `FuelEconomyImporter` (`FuelEconomyImportMain`) |
 | TEST | `*_test` | all of them |
 
 Since V5, `CatalogueLoader` refuses curated MPG in a REAL catalogue: REAL MPG comes only from a selected, approved

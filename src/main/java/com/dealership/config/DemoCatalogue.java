@@ -27,7 +27,9 @@ import java.util.Optional;
  *   <li>{@link #loadFixtures} loads them the same way {@code load_seed.sql} does in psql: staging table, COPY,
  *       normalize. {@code seed_cars.sql} itself refuses to run unless the database is a DEMO or TEST catalogue.</li>
  *   <li>{@link #recreate} rebuilds a demo database from nothing: drop, create, migrate, mark DEMO, load. It refuses
- *       to drop a database that is not already a DEMO catalogue (or completely empty).</li>
+ *       to drop a database that is not already a DEMO catalogue (or completely empty), and, unless forced, one that
+ *       holds fuel-economy mappings: proposals and approvals are human work that re-importing can't recreate
+ *       (owner, 2026-12-30).</li>
  * </ul>
  */
 public final class DemoCatalogue {
@@ -76,9 +78,18 @@ public final class DemoCatalogue {
      * fixtures. Nothing is dropped unless the existing database is a DEMO catalogue or has no tables at all.
      *
      * @return how many cars (configurations) the rebuilt database holds
-     * @throws IllegalStateException if the existing database is anything else (it is left untouched)
+     * @throws IllegalStateException if the existing database is anything else, or holds fuel-economy mappings (it is
+     *                               left untouched)
      */
     public static int recreate(DbSettings target) throws SQLException {
+        return recreate(target, false);
+    }
+
+    /**
+     * Like {@link #recreate(DbSettings)}; with {@code force}, a DEMO catalogue that holds fuel-economy mappings is
+     * dropped too (they are lost). Never anything that is not a DEMO catalogue.
+     */
+    public static int recreate(DbSettings target, boolean force) throws SQLException {
         String name = target.database();
         if (name.equals(DatabaseConfig.REAL_DATABASE)) {
             throw new IllegalStateException("recreate-demo never touches " + name + ", the real catalogue");
@@ -87,7 +98,7 @@ public final class DemoCatalogue {
         try (Connection admin = DriverManager.getConnection(server.jdbcUrl(), server.username(), server.password());
              Statement stmt = admin.createStatement()) {
             if (exists(admin, name)) {
-                requireDroppable(target);
+                requireDroppable(target, force);
                 stmt.execute("DROP DATABASE " + name + " WITH (FORCE)");   // name checked: [a-z_]+ (DbSettings)
             }
             stmt.execute("CREATE DATABASE " + name);
@@ -113,8 +124,11 @@ public final class DemoCatalogue {
         }
     }
 
-    /** Refuses unless the database is a DEMO catalogue or has no tables at all. */
-    private static void requireDroppable(DbSettings target) throws SQLException {
+    /**
+     * Refuses unless the database is a DEMO catalogue or has no tables at all; and, unless forced, if it holds
+     * fuel-economy mappings (V5).
+     */
+    private static void requireDroppable(DbSettings target, boolean force) throws SQLException {
         DataSource existing = dataSource(target);
         try (Connection conn = existing.getConnection();
              Statement stmt = conn.createStatement();
@@ -135,6 +149,23 @@ public final class DemoCatalogue {
             throw new IllegalStateException(target.database() + " exists and is "
                     + kind.map(k -> "a " + k + " catalogue").orElse("not marked as a DEMO catalogue")
                     + "; refusing to drop it. Check what it holds and drop it yourself if it is disposable.");
+        }
+        int mappings = fuelEconomyMappings(existing);
+        if (mappings > 0 && !force) {
+            throw new IllegalStateException(target.database() + " holds " + mappings + " fuel-economy mapping(s) "
+                    + "(proposals or decisions), which a rebuild would lose and re-importing can't recreate; "
+                    + "refusing to drop it. Run recreate-demo --force to drop them anyway.");
+        }
+    }
+
+    /** How many fuel-economy mappings the database holds; 0 before V5 (no such table). */
+    private static int fuelEconomyMappings(DataSource existing) throws SQLException {
+        try (Connection conn = existing.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT CASE WHEN to_regclass('public.fuel_economy_mappings') IS NULL "
+                     + "THEN 0 ELSE (SELECT count(*) FROM fuel_economy_mappings) END")) {
+            rs.next();
+            return rs.getInt(1);
         }
     }
 

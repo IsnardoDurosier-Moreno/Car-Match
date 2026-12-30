@@ -742,5 +742,13 @@ reference.
 7. The owner's wording, in SCORING.md sections 4.2 and 5, and the exclusion reason `FUEL_ECONOMY_NOT_VERIFIED`.
 8. The split stands: PR A done; PR B (the importer) is next and needs its own authorization.
 
+**PR B (2026-12-30):** the importer for the archived `vehicles.csv` (section 6), with the owner's decisions of
+2026-12-30 (PROGRESS.md decisions table): EPA Trends deferred; named model years only; MY2027 PRELIMINARY and every
+other year NOT_STATED; mild hybrids follow EPA's `atvType`; transmissions AUTOMATIC, CVT or MANUAL (ambiguous text NULL;
+the gear count shown, not stored); zero means not given; the fields this document does not define (PHEV `range` and
+`cityE`…, `rangeCity`/`rangeHwy`) are not stored. The file was downloaded again on 2026-12-30 (by hand; the Wayback
+Machine refused automated requests with HTTP 429), and both SHA-256 values match section 6. How it works:
+ARCHITECTURE.md, "Fuel-economy import"; how to run it: README, "Importing fuel economy".
+
 Also beyond this section: a curated powertrain claim with evidence on `configurations`, suspensions, an append-only
 event history, and the `carmatch_app` application role.

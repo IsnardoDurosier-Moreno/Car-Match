@@ -11,8 +11,11 @@ import org.junit.jupiter.api.Test;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.ResultSet;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Set;
 
 import static com.dealership.etl.AssessmentFixtures.approved;
 import static com.dealership.etl.AssessmentFixtures.giveTestEngine;
@@ -25,8 +28,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The writers behind ImportMain and PublishAssessmentMain run on the application's pool, as {@code carmatch_app}
- * (V5). Their legitimate work succeeds with the role's privileges as V5 grants them, unchanged: CatalogueLoader
- * (including a reload), NhtsaImporter and AssessmentPublisher (publish, the checks, withdraw).
+ * (V5), and so do the fuel-economy importer and mapping research behind FuelEconomyImportMain. Their legitimate work
+ * succeeds with the role's privileges as V5 grants them, unchanged: CatalogueLoader (including a reload),
+ * NhtsaImporter, AssessmentPublisher (publish, the checks, withdraw), FuelEconomyImporter and
+ * FuelEconomyMappingResearch (candidates, propose).
  * <p>
  * The boundary: creating the schema and setting the catalogue kind ({@code DatabaseMain}) are owner work, and
  * assessment records are written by the OWNER through psql ({@code record_assessment.sql},
@@ -121,5 +126,31 @@ class ApplicationRoleWritersTest {
         // The status changes made as carmatch_app are still recorded, by the database, with the actor.
         assertEquals("WITHDRAWN test owner OWNER", query(owner, "SELECT to_status || ' ' || actor_name || ' ' "
                 + "|| actor_role FROM assessment_events WHERE assessment_id = " + id + " ORDER BY id DESC LIMIT 1"));
+    }
+
+    @Test
+    void fuelEconomyImporterAndProposalsWork() throws Exception {
+        DataSource db = asApplication();
+        new CatalogueLoader(db).load(cars(CIVIC, CIVIC_HATCH));
+        List<String> lines = VehiclesCsvFixture.lines(VehiclesCsvFixture.gasoline("1", 2024),
+                VehiclesCsvFixture.bev("2", 2024));
+        Path dir = Files.createTempDirectory("fe-app-role");
+        Path zip = VehiclesCsvFixture.zip(dir, lines);
+        FuelEconomySourceManifest.Source source = VehiclesCsvFixture.source(zip, lines);
+
+        FuelEconomyImporter.Result result = new FuelEconomyImporter(db).load(source,
+                FuelEconomyGovVehicles.parse(FuelEconomySourceFile.readVerified(source, zip)), Set.of());
+        FuelEconomyMappingResearch research = new FuelEconomyMappingResearch(db);
+        int record = research.candidates(SPORT, null, false, 10).shown().get(0).recordId();
+        int mapping = research.propose(SPORT, record, "RESEARCHER", "test researcher", "trims", "engine", null, null);
+
+        assertEquals(List.of(2024), result.yearsLoaded(), "the catalogue's own year");
+        assertEquals("2 10", query(owner, "SELECT (SELECT count(*) FROM fuel_economy_records) || ' ' "
+                + "|| (SELECT count(*) FROM fuel_economy_values)"));
+        // The proposal made as carmatch_app is recorded in the history, which that role can't write itself.
+        assertEquals("MAPPING_PROPOSED test researcher", query(owner, "SELECT event || ' ' || actor_name "
+                + "FROM fuel_economy_events WHERE mapping_id = " + mapping));
+        Files.delete(zip);
+        Files.delete(dir);
     }
 }
