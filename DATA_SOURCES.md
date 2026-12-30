@@ -38,6 +38,18 @@ rejected for now: they cost money, and their contracts usually limit how values 
   identifier for a vehicle row.
 - **Until then:** no EPA columns are added to the schema and no EPA mapping is written. ETL work that doesn't depend on
   EPA fields (structure, NHTSA, curated data, fixtures) can go ahead.
+- **Update 2026-12-28:** the fuel economy research is in [FUEL_ECONOMY_DATA_SOURCES.md](FUEL_ECONOMY_DATA_SOURCES.md).
+  The whole site (including the bulk files) still returns 503. The column list, EV/PHEV fields and the site's terms
+  were read in **archived** copies. The owner's nine fuel-economy decisions (2026-12-28) are listed in its section 2.
+  Among them: the archived 2026-11-29 `vehicles.csv` for development, testing and validation only; EPA Automotive
+  Trends as a restricted fallback; EVs and PHEVs unassessed for fuel efficiency (option A); unknown MPG never meeting a
+  minimum-MPG requirement; and licensing still unresolved, so no production or commercial use. Its section 15 proposes
+  a schema (not authorized). The live-site verification above stays open.
+- **Update 2026-12-29:** the owner approved that schema, and it shipped as V5 (PR A, merged as #22). This replaces the
+  "Until then" rule above: EPA data now has its own tables (sources, source years, records, values) and owner-approved
+  mappings to configurations, rather than columns on the car tables. Sources are `DEVELOPMENT_ONLY` and allowed only in
+  DEMO and TEST catalogues until licensing is resolved, so the REAL catalogue holds none and its MPG stays NULL (not
+  assessed). V5 imports nothing; the importer is PR B. See ARCHITECTURE.md, "Fuel-economy provenance (V5)".
 
 ## NHTSA vPIC (Product Information Catalog)
 
