@@ -3,10 +3,10 @@
 ## Current status
 
 - **Stage:** 5 (Vehicle data import), in progress. Stages 0-4 complete.
-- **Branch:** `stage-5-final-docs` (item 10: ETL docs in ARCHITECTURE.md and README; this file; a flaky test
-  fixture fixed). PR B, the fuel-economy importer, was merged as #24.
-- **Open in Stage 5:** item 1 (fueleconomy.gov still answers 503), item 8 (built in #22; the owner ticks it), item 11
-  (the owner approves the rubrics).
+- **Branch:** `stage-5-curation-rubrics` (items 8 and 11: rubric version 1 recorded in CURATION.md; items 16 and 17
+  added). Item 10 was merged as #25.
+- **Open in Stage 5:** item 1 (fueleconomy.gov still answers 503), item 16 (V6: the database enforces rubric version
+  1), item 17 (the consistency check split). No real assessment is entered before V6.
 
 ## Stage progress
 
@@ -19,7 +19,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 2 | SQL and database design | **100%** (10 of 10) |
 | 3 | JDBC | **100%** (8 of 8) |
 | 4 | Backend architecture | **100%** (9 of 9) |
-| 5 | Vehicle data import (ETL) | **80%** (12 of 15) |
+| 5 | Vehicle data import (ETL) | **82%** (14 of 17) |
 | 6 | REST API (Spring Boot) | 0% |
 | 7 | Users and saved data | 0% |
 | 8 | Frontend | 0% |
@@ -87,12 +87,12 @@ for approval first), PR 3 = items 8-10.
 - [x] 5. Transform tests on saved sample responses (no network in tests)
 - [x] 6. Load tests: importing twice gives the same database
 - [x] 7. Import report: loaded, rejected with reasons, missing fields
-- [ ] 8. Issue #12 in scoring: EV efficiency not compared directly with gasoline MPG (owner decisions 2026-12-28:
+- [x] 8. Issue #12 in scoring: EV efficiency not compared directly with gasoline MPG (owner decisions 2026-12-28:
   separate EV and PHEV measures, MPGe never compared with MPG; **option A approved**: EVs and PHEVs unassessed for
-  fuel efficiency; implemented in V5, PR A, merged as #22 on 2026-12-29; left unticked for the owner to confirm)
+  fuel efficiency; implemented in V5, PR A, merged as #22 on 2026-12-29; confirmed by the owner on 2026-12-30)
 - [x] 9. `cars.csv` stays fixed test data; imported data lives in the database (real rows go in `data/curated/cars.csv`)
 - [x] 10. Docs: ARCHITECTURE (ETL flow), README (running an import), PROGRESS
-- [ ] 11. Curation methodology and rubrics approved by the owner (`CURATION.md`, drafted as proposals)
+- [x] 11. Curation methodology and rubrics approved by the owner (`CURATION.md`, rubric version 1, 2026-12-30)
 
 Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; each PR authorized separately):
 - [x] 12. PR 1, recommendation scoring: fixed weights for every car; demonstrated match, potential match, and
@@ -105,6 +105,12 @@ Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; 
   confidence factors, events, immutability and validation in PostgreSQL, A+ publishing, consistency check
   (split in two: PR 3a = V3 records, lifecycle, events, immutability (merged, #20); PR 3b = V4 validation,
   publishing, consistency check, CURATION.md rewrite)
+
+Rubric version 1 (approved 2026-12-30; added to Stage 5 by the owner; each PR authorized separately):
+- [ ] 16. V6: the database enforces rubric version 1 (one model year per reliability assessment, one generation per
+  aftermarket assessment; scores per area and category; final score calculated in PostgreSQL with decimals; both
+  powertrain codes required; same-codes evidence DIRECT; every area assessed before approval; 90+ needs HIGH)
+- [ ] 17. Consistency check split: "Problems" (fail) and "Waiting to publish" (listed, doesn't fail)
 
 ## Decisions
 
@@ -154,6 +160,9 @@ Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; 
 | 2026-12-28 | **Fuel economy implementation rules (owner, after reviewing the dependencies):** (1) minimum MPG requirement: known MPG meeting it passes, known MPG below it fails, unknown or unassessed MPG does not qualify and the car is excluded; never zero or estimated MPG; the exclusion is explained ("required efficiency could not be verified"); MPGe never compared with MPG; PHEV gasoline-mode MPG never treated as overall PHEV efficiency. (2) Official combined MPG is stored (as approved) but scoring does not change: the derived city/highway average stays until a scoring change is separately approved; the official value stays distinguishable from the calculated average. (3) The data model distinguishes gasoline, conventional hybrid, battery electric and plug-in hybrid, classified from verified source data, never model names; powertrain-specific measurements and provenance stay separate; conflicting source values stay traceable, never silently overwritten. Schema and migration design proposed in `FUEL_ECONOMY_DATA_SOURCES.md` section 15; not authorized. |
 | 2026-12-29 | **V5 design, PR A (owner, approving FUEL_ECONOMY_DATA_SOURCES.md section 15; recorded here on 2026-12-30 from the V5 header, SCORING.md sections 4.2 and 5, and section 15.7):** (1) four powertrain classes only (GASOLINE, CONVENTIONAL_HYBRID, BEV, PHEV); anything else stays unclassified (NULL) with no measures, classified from source fields, never from names. (2) One row per measure and cycle (`fuel_economy_values`), not wide columns. (3) The official combined MPG is not copied into `car_specs`; it is read from the selected record. (4) Stricter than proposed: a REAL catalogue holds no DEVELOPMENT_ONLY source at all, so its MPG stays NULL (not assessed). (5) `getMpgCombined()` renamed `getMpgAverage()` and the API's `mpgAverage`; `mpgCombined` is now the official, nullable figure. (6) The Tesla fixture's MPG is blank (132 was MPGe). (7) The "not assessed" and daily-driving explanation wording is the owner's (SCORING.md 4.2 and 5); a required minimum MPG excludes unknown MPG with the reason `FUEL_ECONOMY_NOT_VERIFIED`; preliminary EPA figures in use are always flagged. (8) A configuration's powertrain claim comes from manufacturer documentation (document, the exact field with its quoted value, model year and configuration), never from a model or trim name; OWNER only. (9) Suspending a source, record or mapping clears the selections it reaches; no other source is chosen automatically, the OWNER selects a replacement after investigating. (10) The application runs as the `carmatch_app` role (Requirement A), with no write access to `fuel_economy_events`, `flyway_schema_history` or `catalogue_info`. (11) The PR split stands: PR A (V5, #22), then PR B (the importer, #24). |
 | 2026-12-30 | **PR B, fuel-economy importer (owner, after reviewing the design and the profile of the archived `vehicles.csv`):** (1) PR B reads only the archived fueleconomy.gov `vehicles.csv`; EPA Trends is deferred to a later PR (undefined columns, a wrong `FE_UNIT` seen, repeated rows without an id, no recorded checksum). (2) Only the model years named are imported (default: the years in the target catalogue); more can be added to the same source later. (3) Year status as the source states it: MY2027 PRELIMINARY (the download page's "2027 Guide (Preliminary)"), every other year NOT_STATED; nothing is inferred as FINAL. (4) Powertrain from `atvType`, `fuelType1`, `fuelType2` only: GASOLINE, CONVENTIONAL_HYBRID, BEV, PHEV as in ARCHITECTURE.md; everything else unclassified. Mild hybrids (`eng_dscr` "Mild Hybrid", `atvType` Hybrid) follow EPA's `atvType`: CONVENTIONAL_HYBRID, with `eng_dscr` in the evidence. (5) Transmissions are AUTOMATIC (a number of gears), CVT or MANUAL: 'Manual N-spd' (and 'Doubled') MANUAL; 'Automatic N-spd', '(SN)', '(A2)' AUTOMATIC; '(AV-SN)', '(variable gear ratios)' CVT; '(A1)', '(AM…)', '(L…)' and blank NULL; nothing becomes DCT. The gear count is shown in `candidates`, not stored. Drive: 'Part-time 4-Wheel Drive' FOUR_WD; '4-Wheel or All-Wheel Drive', '2-Wheel Drive' and blank NULL. Cylinders 'NA' NULL. (6) A 0 or blank value is "not given": no row, never a 0. (7) `fuel_economy_sources` stores the zip's SHA-256 and size; the CSV entry's are checked too and recorded in the notes; the manifest's limitations and notes text is drafted for the owner's approval in review. (8) `candidates` may filter by make or model text, as a search aid only. (9) `recreate-demo` refuses while fuel-economy mappings exist, unless `--force`. (10) Fields the research did not define (PHEV `range`, PHEV `cityE`/`highwayE`/`combE`, `rangeCity`/`rangeHwy`) are not stored for now; they stay in the raw row. |
+| 2026-12-30 | **Rubric version 1, reliability (owner, item 11 review):** (1) one assessment per **model year**: the same model, engine and transmission description can differ between years (revisions), so only the engine and transmission **codes** identify the design; replaces D3's year ranges for reliability. (2) Both codes are **required** (replaces the 2026-12-28 "transmission codes preferred, not required"); an unknown code means not assessed. (3) Evidence from another car or year with exactly the same engine and transmission codes is **DIRECT**; one matching code stays RELATED. Only evidence carries over; each car-year is scored on its own. (4) Seven areas, each scored 1-100: engine, transmission, cooling system, electrical architecture, chassis and suspension, brakes, maintenance demands (frequency, cost and criticality of scheduled maintenance; past maintenance of one vehicle is out, per principle 2). Body, rust and paint are not scored but may get a "worth knowing" note. (5) Final score = **harmonic mean** of the area scores, not rounded, with a note explaining any low area. (6) Every area assessed before approval; an area with no reported problems is flagged for AI-assisted research and a conclusion, never a default value; the V4 rule stays (a search that finds nothing is never positive; no REPORTED evidence means no POSITIVE conclusion, and the assessment waits). (7) Bands kept, wording "across the configuration"; the narrower top band is intended; the number inside a band is the reviewer's best unbiased judgement; the reviewer decides which band description a score falls into (no band-edge rule). (8) Strong evidence = confirmed reliable sources, including owner reports on forums and Reddit, judged overall; a score of 90 or more needs the HIGH confidence label (option a). Option b, a separate yes/no "strong evidence" field, is kept on file to revisit. (9) Safety-related failures are one severity factor among others. (10) Factors kept: severity, frequency, repair cost, affected scope, fix exists, failure onset. |
+| 2026-12-30 | **Repair-cost tiers and aftermarket rubric (owner):** tiers (set on 2026-12-30; may change later) as a share of the car-year's **typical used value**, placed by the **midpoint** of the repair's cost range: Routine under 2%, Moderate 2-10%, Major 10-25%, Severe over 25%. Aftermarket: one assessment per **generation**; bands kept; eight categories each scored, every category assessed, the no-reports flag and V4 rule as for reliability; final score = **plain average, no more than 25 points above the replacement-parts score** (replaces "no weights for categories" for replacement parts); 90 or more needs HIGH. |
+| 2026-12-30 | **Shoppers, V4 review points, sources (owner):** shoppers never see the number, only the band description and a one-line note per flagged area or category; information stays short and calm, never overwhelming. The confidence-label note on approval is kept. The consistency check is split into "Problems" (fail) and "Waiting to publish" (listed, doesn't fail) (item 17; today both fail). carcomplaints.com is a research lead read by hand (terms: all content copyrighted, unverified visitor reports; DATA_SOURCES.md). Items 16 and 17 added to Stage 5; item 8 confirmed. |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -835,3 +844,28 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
 - Tests: `mvn -q -B clean test`: 552 tests, 0 failures, 0 errors, 0 skipped. `FuelEconomyImporterTest` then passed
   five runs in a row.
 - fueleconomy.gov: still HTTP 503 (item 1 stays open).
+
+### 2026-12-30 (item 11 review; branch `stage-5-curation-rubrics`: items 8 and 11, documentation only)
+- PR #25 (item 10 and the fixture fix) was merged.
+- Item 11: the owner reviewed the proposed rubrics question by question and approved **rubric version 1** (decisions
+  table, 2026-12-30). Items 16 (V6 enforcement) and 17 (check split) were added to Stage 5 by the owner; item 8
+  confirmed.
+- CURATION.md:
+  - The status line says version 1 is approved and that the database enforces it from V6, so no real assessment is
+    entered before then.
+  - Principle 2 example changed to one model year.
+  - Scope: one model year (reliability), one generation (aftermarket); both codes required.
+  - Research areas: the seven reliability areas; every area assessed; the no-reports flag; body, rust and paint as
+    notes.
+  - Evidence: same-codes evidence DIRECT; evidence carries over, scores don't. Confidence: what strong evidence means.
+  - "Proposed rubrics" replaced by "Rubrics, version 1": both formulas, the caps, the bands, the factors, the
+    repair-cost tiers with general amounts, and shopper notes.
+  - Assessment record and consistency check updated; owner-report sites under "Using sources".
+- DATA_SOURCES.md: carcomplaints.com, with what its terms say (read 2026-12-30). Correction to what was said during
+  the review: its data is not from NHTSA; the disclaimer says it comes only from site visitors and is unverified.
+- SCORING.md: a note in 4.6 that rubric version 1 has decimal scores, stored as whole numbers until V6.
+- Corrected during the review: the consistency check already reports approved-but-unpublished assessments as
+  problems (it fails), not as a list that passes.
+- Open question for V6 planning: drivetrain scope for reliability is still "SPECIFIED, or ANY with a justification"
+  (D3); the owner's answer that an assessment covers the specific drivetrain may mean it should be SPECIFIED only.
+- No code changes. fueleconomy.gov: still HTTP 503.

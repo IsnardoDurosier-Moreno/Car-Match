@@ -1,6 +1,6 @@
-# Human-reviewed vehicle assessments (preliminary)
+# Human-reviewed vehicle assessments
 
-**Status: the record, validation and publishing rules below are approved and enforced by the database (V3, V4). The rubrics are still proposals.** No score is populated until the owner approves a rubric, and every published score is a decision the owner made.
+**Status: rubric version 1 was approved by the owner on 2026-12-30.** The record, lifecycle, validation and publishing rules are enforced by the database (V3, V4). Version 1 changes several of the rules V3 and V4 enforce: one model year per reliability assessment, a score for each area, a calculated final score with decimals, and both powertrain codes required. **The database will enforce version 1 from V6** (Stage 5, item 16). Until then, no real assessment is entered, because V3 and V4 would accept one that breaks version 1. Every published score is a decision the owner made.
 
 CarMatch has two human-reviewed dimensions, both scored **1-100**:
 
@@ -13,7 +13,7 @@ CarMatch has two human-reviewed dimensions, both scored **1-100**:
 
 1. **Research is assisted; decisions are human.** AI may gather and summarize evidence and propose a score with its reasoning. Only the owner sets a final score. A proposed score is never shown to shoppers or used in rankings.
 
-2. **A score describes a configuration, not a car.** An assessment is about, for example, "2016-2021 Honda Civic with the 1.5L turbo and CVT": how that design tends to hold up. It says nothing about one used vehicle's condition, maintenance, accident history, or mileage. That would belong to an individual listing or a vehicle-history report, which CarMatch does not have. The shopper-facing explanation (Stage 8) must say so.
+2. **A score describes a configuration, not a car.** A reliability assessment is about one model year of one configuration, identified by its engine code and transmission code: for example, a 2019 Honda Civic with its specific 1.5L turbo engine code and CVT code. It describes how that design tends to hold up. It says nothing about one used vehicle's condition, maintenance, accident history, or mileage. That would belong to an individual listing or a vehicle-history report, which CarMatch does not have. The shopper-facing explanation (Stage 8) must say so.
 
 3. **Every score shows its evidence.** A final score keeps its research summary, sources, confidence, configuration, review date, and the rubric version it was scored against.
 
@@ -37,11 +37,14 @@ CarMatch has two human-reviewed dimensions, both scored **1-100**:
 
 ## Scope: what an assessment covers
 
-Every assessment has a model-year range and, for each facet (engine, transmission, drivetrain), a scope:
+- **Reliability: one assessment per model year.** The same model with the same engine and transmission description can differ between years: a later year may have been revised or improved. Only the engine code and the transmission code say whether it is the same design.
+- **Aftermarket support: one assessment per generation.** Parts usually fit every year of a generation. The assessment's year range is that generation, with a written justification.
+
+For each facet (engine, transmission, drivetrain), an assessment has a scope:
 
 | Scope | Meaning |
 |---|---|
-| SPECIFIED | the exact value (an engine from the catalogue's `engines`, a transmission type and preferably its code, a drivetrain) |
+| SPECIFIED | the exact value (an engine from the catalogue's `engines` with its engine code, a transmission type with its code, a drivetrain) |
 | ANY | the evidence applies whatever the value; needs a written justification |
 | UNKNOWN | not known; never approved, and never treated as ANY |
 
@@ -49,17 +52,23 @@ Every assessment has a model-year range and, for each facet (engine, transmissio
 
 - **Aftermarket support** may use ANY for any facet, with a justification.
 
-- **Transmission identity (reliability).** An exact transmission code is preferred. A type without a code is allowed only when the type sufficiently identifies the relevant variant, with a written justification. If the covered configurations have several transmission variants, the justification must explain why the evidence applies across them. If the transmission is genuinely not known, the scope is UNKNOWN. NULL or missing information is never read as ANY: a configuration whose engine or transmission code is not known never matches a SPECIFIED one.
+- **Powertrain codes (reliability) are required.** Both the engine code and the transmission code must be known. A transmission type without its code is not enough (this replaces the 2026-12-28 rule that a code was only preferred). A configuration whose engine or transmission code is not known can't have an approved reliability assessment: it stays not assessed until the codes are found. NULL or missing information is never read as ANY.
 
 - **Coverage** is the explicit list of catalogue configurations the assessment applies to. Every covered configuration must match the scope (years, engine, transmission, code, drivetrain).
 
 ## Research areas
 
-Each assessment records every area of its dimension. No weights are given to areas or categories, and no findings are invented to complete an area.
+Each assessment researches and scores every area of its dimension. No findings are invented to complete an area.
 
-- **Reliability:** recurring problems; severity and repair cost; affected scope and fixes; long-term ownership (high-mileage experience, repair frequency, durability over time, recurring maintenance, age-related weaknesses).
+- **Reliability (seven areas):** engine; transmission; cooling system; electrical architecture; chassis and suspension; brakes; maintenance demands (how frequent, costly or critical the scheduled maintenance is, such as timing belts, CVT fluid or carbon cleaning). Maintenance demands describe the configuration, never one vehicle's maintenance history (principle 2).
 
-- **Aftermarket support (eight categories, one overall score):** performance parts; cosmetic parts; functional parts; independent manufacturers; replacement parts; community; documentation; tuning support.
+- **Aftermarket support (eight categories):** performance parts; cosmetic parts; functional parts; independent manufacturers; replacement parts; community; documentation; tuning support.
+
+- **Every area must be assessed before approval.** An area left NOT_ASSESSED or INCONCLUSIVE blocks approval.
+
+- **An area with no reported problems is flagged** for the reviewer, who researches it further (AI-assisted) and reaches a conclusion. It never gets a default value. A search that finds nothing is still never positive evidence (see Basis below): if no REPORTED evidence turns up, the area can't be concluded POSITIVE and the assessment waits.
+
+- **Body, rust and paint** are not reliability areas and are not scored. A known concern (for example, hood corrosion or peeling paint reported for one model year) can be recorded as a one-line "worth knowing" note for shoppers.
 
 Each area has a status and, unless it was not assessed, a conclusion (POSITIVE, NEGATIVE, MIXED or INCONCLUSIVE):
 
@@ -91,7 +100,9 @@ Each source used is classified. Only some kinds add weight.
 
 Every piece of evidence is a link between one finding, one source, and one configuration:
 
-- **DIRECT** evidence is about a covered configuration; **RELATED** evidence is about a similar one. Related evidence is recorded but never authorizes publication, and reliability evidence is never applied across materially different transmission configurations without evidence of its own.
+- **DIRECT** evidence is about a covered configuration, or, for reliability, about another car or model year with **exactly the same engine code and transmission code**. **RELATED** evidence is about a similar one, including one where only one of the two codes matches. Related evidence is recorded but never authorizes publication.
+
+- **Evidence carries over; scores don't.** Evidence about an engine code and transmission code can be linked to every car-year with those codes, but each car-year is scored on its own (its repair costs, for instance, are judged against its own used value).
 
 - **SUPPORTS** or **CONTRADICTS** the finding. Only supporting evidence counts toward a status; contradicting evidence is the record of a conflict.
 
@@ -103,7 +114,7 @@ Confidence is written, not calculated. Each assessment records:
 
 - **Six factors**, each SUPPORTS, LIMITS or UNKNOWN, with a note: independence of the sources; their quality; recency; applicability to the configuration; conflicts; gaps.
 
-- **An overall label**, LOW, MEDIUM or HIGH, assigned by hand alongside the factors, with written reasoning. No formula or numeric threshold produces it. If the owner changes the label on approval, the approval note says why.
+- **An overall label**, LOW, MEDIUM or HIGH, assigned by hand alongside the factors, with written reasoning. No formula or numeric threshold produces it. If the owner changes the label on approval, the approval note says why. Strong evidence means confirmed, reliable sources, including owners' first-hand reports on forums and Reddit, judged by the reviewer as a whole. A final score of 90 or more needs the HIGH label (see the rubrics).
 
 The guide below is preliminary, a starting point for the label, not a rule:
 
@@ -113,26 +124,49 @@ The guide below is preliminary, a starting point for the label, not a rule:
 | Medium | some strong sources, or many consistent weaker ones; some gaps |
 | Low | little evidence, mostly isolated reports, or major conflicts |
 
-## Proposed rubrics (for the owner's review)
+## Rubrics, version 1 (approved by the owner, 2026-12-30)
 
-These bands are a starting point to react to. Concrete thresholds such as repair-cost tiers are **left for the owner to set**; nothing here is final.
+Shoppers never see a score. They see the description of the band the reviewer places it in, and a one-line note for each area or category the reviewer flags as worth mentioning. The number is for reviewers and for ranking.
 
-### Reliability (proposal)
+### Reliability
 
-| Band | Proposed description |
+1. The reviewer scores each of the seven areas 1-100, reading the band table below for that area, and writes a note explaining any low area score.
+2. The final score is the **harmonic mean** of the seven area scores: 7 / (1/a1 + 1/a2 + ... + 1/a7). It is not rounded. A low area pulls the result down more than an ordinary average would: one area at 25 and six at 90 give 65.6, not 80.7.
+3. **Cap:** a final score of 90 or more needs the HIGH confidence label. With MEDIUM or LOW, the score is held below 90 and the top band's description is not used.
+4. The reviewer decides which band description the score falls into, using their best unbiased judgement; there is no separate rule for scores near a band edge.
+
+| Band | Description |
 |---|---|
 | 90-100 | no recurring serious problems in strong evidence; expected costs are routine maintenance |
 | 75-89 | minor recurring issues with well-understood, inexpensive fixes |
 | 60-74 | some recurring moderate issues, or one serious issue limited to specific years or parts |
-| 40-59 | recurring moderate-to-serious issues in common configurations |
+| 40-59 | recurring moderate-to-serious issues across the configuration |
 | 20-39 | widely reported major failures (engine, transmission, electrical) with expensive repairs |
 | 1-19 | systemic, expensive, or safety-relevant failures across the configuration |
 
-Factors the owner may want to weigh: severity, how often it occurs, repair cost (tiers to be set by the owner), affected scope (all versions vs one engine or year), whether a fix exists, and age and mileage when failures start.
+The top band is narrower than the others on purpose: a high score should be hard to earn.
 
-### Aftermarket support (proposal)
+Factors weighed within each area: severity (safety-related failures count here, as one severity factor among others); how often it occurs; repair cost (tiers below); affected scope; whether a fix exists (recall, revised part, redesign); and the age and mileage when failures start.
 
-| Band | Proposed description |
+**Repair-cost tiers** (set on 2026-12-30; may be revised later, with a new date). A repair is placed in a tier by the **midpoint** of its cost range (independent shop to dealer, parts and labour), as a share of the car-year's **typical used value**:
+
+| Tier | Repair cost, share of typical used value | Wording it defines |
+|---|---|---|
+| Routine | under 2% | "routine maintenance" |
+| Moderate | 2% to 10% | "inexpensive fixes" |
+| Major | 10% to 25% | "expensive repairs" |
+| Severe | over 25% | "systemic, expensive" |
+
+General amounts, for orientation only: at a typical used value of $12,000, Routine is under $240, Moderate $240-1,200, Major $1,200-3,000, Severe over $3,000; at $25,000, under $500, $500-2,500, $2,500-6,250, over $6,250.
+
+### Aftermarket support
+
+1. The reviewer scores each of the eight categories 1-100, reading the band table below for that category.
+2. The final score is the **plain average** of the eight category scores, **but no more than 25 points above the replacement-parts score**: min(average, replacement parts + 25). It is not rounded. Replacement parts matter to every owner, so scarce parts hold the score down; a weak category such as tuning support only moves the average.
+3. **Cap:** a final score of 90 or more needs the HIGH confidence label, as for reliability.
+4. The reviewer decides which band description the score falls into.
+
+| Band | Description |
 |---|---|
 | 90-100 | huge choice of performance, cosmetic, and functional parts from many manufacturers; large, active community; extensive documentation and tuning support |
 | 75-89 | broad choice in most categories; active community; good documentation |
@@ -143,19 +177,24 @@ Factors the owner may want to weigh: severity, how often it occurs, repair cost 
 
 Factors: breadth by category (performance, cosmetic, functional), number of independent manufacturers, replacement parts availability, community size and activity, documentation, tuning support.
 
+### Shopper notes
+
+- One line for each area or category the reviewer flags, and for any "worth knowing" body, rust or paint concern.
+- Short, plain and calm: the shopper sees the band description and only the notes worth mentioning, never a list of every finding.
+
 ## Assessment record
 
 Every assessment keeps:
 
-- dimension (reliability or aftermarket support), a title in words, the year range, the scope of each facet with its justifications, and the catalogue configurations it covers
+- dimension (reliability or aftermarket support), a title in words, the model year (reliability) or generation's year range (aftermarket), the scope of each facet with its justifications, and the catalogue configurations it covers
 
-- the research areas with status, conclusion and summary; their findings, in our own words; and the evidence links (source, configuration, relation, direction, evidence kind, basis)
+- the research areas with status, conclusion, summary, the area's score and, when flagged, its one-line shopper note; their findings, in our own words; and the evidence links (source, configuration, relation, direction, evidence kind, basis)
 
 - sources: link, title, kind of source, date accessed; shared between assessments, and frozen once submitted research uses them
 
 - the six confidence factors, the overall label and its reasoning, and the research summary, including conflicts and limits
 
-- proposed score (from research) and the **final score** (owner's decision, set only on approval)
+- proposed area scores (from research) and the final area scores (owner's decision, set only on approval); the **final score** is calculated from the final area scores (harmonic mean for reliability, capped average for aftermarket), together with the band description the reviewer chose
 
 - rubric (methodology) version, revision number, and the history: who created it and who made every status change (role OWNER or RESEARCHER, a name, a note, a time)
 
@@ -186,7 +225,7 @@ DRAFT --submit--> PROPOSED --owner--> APPROVED --owner--> SUPERSEDED (by a publi
 
 - A score in the catalogue always matches an APPROVED assessment that covers its configuration; the database refuses anything else.
 
-- **Consistency check:** lists every published score that no longer matches its record (for example, the catalogue's engine for a configuration changed after the approval), every score without an assessment outside the demo, and every approved assessment not published for a configuration it covers.
+- **Consistency check:** lists every published score that no longer matches its record (for example, the catalogue's engine for a configuration changed after the approval), every score without an assessment outside the demo, and every approved assessment not published for a configuration it covers. Today all three are reported as problems and the check fails. Owner decision (2026-12-30): split the output into **Problems** (a wrong or unsupported score; the check fails) and **Waiting to publish** (approved, not yet published; listed, the check doesn't fail). Built in Stage 5, item 17.
 
 ## Fuel economy: claims, mappings and selection (V5)
 
@@ -211,6 +250,7 @@ Every step runs in one transaction after `SELECT assessment_act_as('OWNER' | 'RE
 - Use an official API where one exists, under its terms (NHTSA's open-data APIs are used this way).
 - Read and follow a site's terms of use and `robots.txt` before any automated access. Forums, Reddit, retailers, and manufacturers each have their own terms, and some forbid automated collection or require an approved API key. Until a site's terms have been checked and allow it, research there is done by reading pages, not by scraping.
 - Store our own summaries and links, never copied posts or articles.
+- **Owner-report sites** such as carcomplaints.com are research leads, read by hand. Their content is copyrighted and their reports are unverified accounts from site visitors, so a problem found there is confirmed in other sources before it counts as more than an isolated or repeated owner report. See [DATA_SOURCES.md](DATA_SOURCES.md).
 - Store no personal data about posters (no usernames, no partial VINs).
 
 ## How it is built
@@ -221,6 +261,6 @@ research (AI-assisted, outside the app) -> sql/record_assessment.sql (DRAFT, the
         -> PublishAssessmentMain publish | withdraw | check -> catalogue score
 ```
 
-- **Now (Stage 5):** the tables and rules are migrations `V3__assessment_records.sql` and `V4__assessment_publishing.sql` (see [ARCHITECTURE.md](ARCHITECTURE.md)). The psql templates record research and the owner's decision; `PublishAssessmentMain` publishes, withdraws, and runs the consistency check. The database enforces every rule, whoever writes. No dashboard, no automated research.
+- **Now (Stage 5):** the tables and rules are migrations `V3__assessment_records.sql` and `V4__assessment_publishing.sql` (see [ARCHITECTURE.md](ARCHITECTURE.md)); V6 (item 16) brings them in line with rubric version 1. The psql templates record research and the owner's decision; `PublishAssessmentMain` publishes, withdraws, and runs the consistency check. The database enforces every rule, whoever writes. No dashboard, no automated research.
 
 - **Later:** an automated research assistant that only uses sources whose terms allow it, and an admin page for reviewing proposals (with Stage 7's users and Stage 8's frontend). Both are out of scope for Stage 5.
