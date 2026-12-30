@@ -50,6 +50,9 @@ rejected for now: they cost money, and their contracts usually limit how values 
   mappings to configurations, rather than columns on the car tables. Sources are `DEVELOPMENT_ONLY` and allowed only in
   DEMO and TEST catalogues until licensing is resolved, so the REAL catalogue holds none and its MPG stays NULL (not
   assessed). V5 imports nothing; the importer is PR B. See ARCHITECTURE.md, "Fuel-economy provenance (V5)".
+- **Update 2026-12-30:** PR B imports the archived `vehicles.csv` from a saved file checked against the committed
+  manifest `data/sources/fuel-economy-sources.json` (size and SHA-256), into DEMO and TEST catalogues only. See README,
+  "Importing fuel economy".
 
 ## NHTSA vPIC (Product Information Catalog)
 

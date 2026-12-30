@@ -19,14 +19,16 @@ import java.util.List;
  *   <li>{@code info}: list every migration and whether it is applied, and the catalogue kind</li>
  *   <li>{@code validate}: check the schema is at the latest version and the kind is set, changing nothing</li>
  *   <li>{@code init REAL|DEMO|TEST}: set the database's catalogue kind, once (see CatalogueInfo)</li>
- *   <li>{@code recreate-demo}: drop and rebuild {@value DatabaseConfig#DEMO_DATABASE} from the fixtures; refuses
- *       unless the existing one is a DEMO catalogue (see DemoCatalogue)</li>
+ *   <li>{@code recreate-demo [--force]}: drop and rebuild {@value DatabaseConfig#DEMO_DATABASE} from the fixtures;
+ *       refuses unless the existing one is a DEMO catalogue, and, without {@code --force}, while it holds
+ *       fuel-economy mappings (see DemoCatalogue)</li>
  * </ul>
  */
 public final class DatabaseMain {
 
     private static final String USAGE =
-            "Usage: DatabaseMain migrate | info | validate | init REAL|DEMO|TEST [--demo]  or  DatabaseMain recreate-demo";
+            "Usage: DatabaseMain migrate | info | validate | init REAL|DEMO|TEST [--demo]"
+                    + "  or  DatabaseMain recreate-demo [--force]";
 
     private DatabaseMain() {
     }
@@ -34,13 +36,14 @@ public final class DatabaseMain {
     public static void main(String[] args) {
         List<String> words = new ArrayList<>(Arrays.asList(args));
         boolean demo = words.remove("--demo");
+        boolean force = words.remove("--force");
         String command = words.isEmpty() ? "" : words.get(0);
         boolean valid = switch (command) {
             case "migrate", "info", "validate" -> words.size() == 1;
             case "init" -> words.size() == 2 && words.get(1).matches("REAL|DEMO|TEST");
             case "recreate-demo" -> words.size() == 1 && !demo;
             default -> false;
-        };
+        } && (!force || command.equals("recreate-demo"));
         if (!valid) {
             System.err.println(USAGE);
             System.exit(2);
@@ -52,7 +55,7 @@ public final class DatabaseMain {
         }
         if (command.equals("recreate-demo")) {
             try {
-                int cars = DemoCatalogue.recreate(settings);
+                int cars = DemoCatalogue.recreate(settings, force);
                 System.out.println("Rebuilt " + settings.database() + ": " + cars + " demo cars.");
             } catch (Exception e) {
                 System.err.println("Not rebuilt: " + e.getMessage());

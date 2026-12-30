@@ -3,8 +3,8 @@
 ## Current status
 
 - **Stage:** 5 (Vehicle data import), in progress. Stages 0-4 complete.
-- **Branch:** `stage-5-fuel-economy-research` (fuel economy research document, and documentation brought up to date
-  with V5 after PR #22; documentation only). Next: PR B, the fuel-economy importer (to be designed and authorized).
+- **Branch:** `stage-5-fuel-economy-importer` (PR B: the fuel-economy importer for saved EPA files, and mapping
+  research). Development-only data, DEMO and TEST catalogues only; nothing for production.
 
 ## Stage progress
 
@@ -150,6 +150,7 @@ Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; 
 | 2026-12-28 | **Fuel economy sources (owner, after reviewing `FUEL_ECONOMY_DATA_SOURCES.md`):** (1) the archived 2026-11-29 fueleconomy.gov `vehicles.csv` (Wayback) is approved for development, testing and validation only. Keep its archived URL, retrieval date and SHA-256; call it an archived snapshot, never current or necessarily final; not a permanent production source until licensing and redistribution are verified. (2) EPA Automotive Trends is a restricted fallback: only for model years EPA calls final, confident configuration matches, values labelled original-sticker with source and limits; never silently mixed with revised fueleconomy.gov values; unmatched configurations stay unassessed. (3) EV and PHEV efficiency is not forced into the gasoline MPG criterion; gasoline/hybrid MPG, EV MPGe and kWh/100 mi, PHEV electric MPGe, electric range, gasoline-mode MPG and combined values stay distinct; MPGe is never compared directly with MPG; scoring unchanged for now. (4) Combined MPG approved as a nullable attribute when implementation is authorized; city and highway stay; the official combined value is preferred over a calculated one. |
 | 2026-12-28 | **EV/PHEV fuel efficiency, option A (owner, after reviewing sections 9 and 12):** gasoline vehicles and conventional hybrids keep the existing MPG criterion; battery EVs and plug-in hybrids have the fuel-efficiency criterion unassessed (no demonstrated points, never 0; demonstrated match, potential match and coverage behave as for any unassessed criterion). Option B (separate electric-efficiency criterion) is a possible future enhancement; option C (annual energy cost) is not approved. Separate fields are kept for gasoline-mode MPG, electric-mode MPGe, kWh/100 mi, city/highway/combined where available, electric range, total range and composite MPGe; PHEV measures are never collapsed into one field. Fuel efficiency is powertrain-dependent: the data design must not lock CarMatch into a gasoline-only representation. Licensing and redistribution stay unresolved; no production or commercial use is authorized on the current evidence; unexplained source mismatches are preserved, not settled by picking a source; EPA and fueleconomy.gov identifiers are not assumed stable without verification. No implementation is authorized by this decision. |
 | 2026-12-28 | **Fuel economy implementation rules (owner, after reviewing the dependencies):** (1) minimum MPG requirement: known MPG meeting it passes, known MPG below it fails, unknown or unassessed MPG does not qualify and the car is excluded; never zero or estimated MPG; the exclusion is explained ("required efficiency could not be verified"); MPGe never compared with MPG; PHEV gasoline-mode MPG never treated as overall PHEV efficiency. (2) Official combined MPG is stored (as approved) but scoring does not change: the derived city/highway average stays until a scoring change is separately approved; the official value stays distinguishable from the calculated average. (3) The data model distinguishes gasoline, conventional hybrid, battery electric and plug-in hybrid, classified from verified source data, never model names; powertrain-specific measurements and provenance stay separate; conflicting source values stay traceable, never silently overwritten. Schema and migration design proposed in `FUEL_ECONOMY_DATA_SOURCES.md` section 15; not authorized. |
+| 2026-12-30 | **PR B, fuel-economy importer (owner, after reviewing the design and the profile of the archived `vehicles.csv`):** (1) PR B reads only the archived fueleconomy.gov `vehicles.csv`; EPA Trends is deferred to a later PR (undefined columns, a wrong `FE_UNIT` seen, repeated rows without an id, no recorded checksum). (2) Only the model years named are imported (default: the years in the target catalogue); more can be added to the same source later. (3) Year status as the source states it: MY2027 PRELIMINARY (the download page's "2027 Guide (Preliminary)"), every other year NOT_STATED; nothing is inferred as FINAL. (4) Powertrain from `atvType`, `fuelType1`, `fuelType2` only: GASOLINE, CONVENTIONAL_HYBRID, BEV, PHEV as in ARCHITECTURE.md; everything else unclassified. Mild hybrids (`eng_dscr` "Mild Hybrid", `atvType` Hybrid) follow EPA's `atvType`: CONVENTIONAL_HYBRID, with `eng_dscr` in the evidence. (5) Transmissions are AUTOMATIC (a number of gears), CVT or MANUAL: 'Manual N-spd' (and 'Doubled') MANUAL; 'Automatic N-spd', '(SN)', '(A2)' AUTOMATIC; '(AV-SN)', '(variable gear ratios)' CVT; '(A1)', '(AM…)', '(L…)' and blank NULL; nothing becomes DCT. The gear count is shown in `candidates`, not stored. Drive: 'Part-time 4-Wheel Drive' FOUR_WD; '4-Wheel or All-Wheel Drive', '2-Wheel Drive' and blank NULL. Cylinders 'NA' NULL. (6) A 0 or blank value is "not given": no row, never a 0. (7) `fuel_economy_sources` stores the zip's SHA-256 and size; the CSV entry's are checked too and recorded in the notes; the manifest's limitations and notes text is drafted for the owner's approval in review. (8) `candidates` may filter by make or model text, as a search aid only. (9) `recreate-demo` refuses while fuel-economy mappings exist, unless `--force`. (10) Fields the research did not define (PHEV `range`, PHEV `cityE`/`highwayE`/`combE`, `rangeCity`/`rangeHwy`) are not stored for now; they stay in the raw row. |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -764,3 +765,42 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
     to say what PR A implemented.
   - DATA_SOURCES.md: a note on V5.
   - Item 8 left unticked for the owner.
+
+### 2026-12-30 (PR B: fuel-economy importer, branch `stage-5-fuel-economy-importer`)
+- File: the owner downloaded the archived `vehicles.csv.zip` in a browser; the Wayback Machine refused automated
+  downloads (HTTP 429, "suspected abusive bot traffic"). Both SHA-256 values match FUEL_ECONOMY_DATA_SOURCES.md
+  section 6.
+- Profile of the file, before the rules were final:
+  - 50,744 rows, 84 columns, `id` unique, MY1984-2027.
+  - Classes: 43,626 gasoline, 1,963 hybrid, 1,693 BEV, 464 PHEV, 2,998 unclassified.
+  - 863 rows marked "Mild Hybrid" carry `atvType` Hybrid.
+  - Every label MPG and MPGe value is whole, and no stored field holds a 0.
+  - Owner decisions: decisions table, 2026-12-30.
+- Code (`etl`):
+  - `FuelEconomySourceManifest` reads the committed `data/sources/fuel-economy-sources.json`.
+  - `FuelEconomySourceFile` checks the zip and the CSV entry (size and SHA-256).
+  - `FuelEconomyGovVehicles` is the pure transform; any surprise refuses the file.
+  - `FuelEconomyImporter` loads in one transaction, DEMO and TEST only, by model year; re-runs change nothing.
+  - `FuelEconomyImportReport` prints the report.
+  - `FuelEconomyMappingResearch` lists candidates and proposes mappings.
+  - `FuelEconomyImportMain` is the command: `import`, `candidates`, `propose`.
+  - `DemoCatalogue`/`DatabaseMain`: `recreate-demo` refuses while mappings exist, unless `--force`.
+  - No schema change; approval and publishing stay with the OWNER in psql.
+- Tests: 552 (450 before).
+  - Pure: `FuelEconomyGovVehiclesTest`, `FuelEconomySourceTest`, `FuelEconomyImportMainTest`.
+  - On `_test` databases: `FuelEconomyImporterTest` and `FuelEconomyMappingResearchTest`, plus new cases in
+    `CatalogueKindTest` and `ApplicationRoleWritersTest` (both commands as `carmatch_app`).
+  - The row fixtures (`VehiclesCsvFixture`) are made up; no EPA rows are committed.
+- Mutation checks: 25, each reverted. 24 were caught on the first run. "Java catalogue-kind check removed" was not:
+  V5's trigger still refused REAL. The test now asserts the importer's own message, and the mutation is caught.
+- Local `car_dealership_demo`:
+  - Backed up first (`backups/car_dealership_demo-2026-12-30-before-fuel-economy-import.dump`, restored and
+    compared).
+  - Imported its 11 model years: 12,980 records, 40,542 values, MY status NOT_STATED, as in the profile.
+  - `candidates c001 --search civic` lists 8 Civic records with matching facts and hides 4 that conflict.
+  - Nothing is proposed or approved. The demo cars have no powertrain claims yet, so no mapping can be approved
+    there until claims are curated.
+  - `Main` on the demo prints the same output as before.
+- Found: BEV kWh/100 mi in `vehicles.csv` is unrounded (for example 39.6698), not the label's whole number. It is
+  stored exactly as given.
+- Not done (decided or out of scope): EPA Trends; the undefined PHEV and range fields; production use.
