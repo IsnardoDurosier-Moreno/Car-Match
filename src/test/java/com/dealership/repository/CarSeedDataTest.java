@@ -58,10 +58,10 @@ class CarSeedDataTest {
         assertEquals(0, new BigDecimal("22000").compareTo(civic.getUsedMarketValue()));
         assertEquals(158, civic.getHorsepower());
         assertEquals(37, civic.getMpgAverage());
-        assertEquals(88, civic.getReliabilityScore());
+        assertEquals(new BigDecimal("88"), civic.getReliabilityScore());
         assertEquals(Drivetrain.FWD, civic.getDrivetrain());
         assertEquals(Transmission.CVT, civic.getTransmission());
-        assertEquals(72, civic.getAftermarketSupport());
+        assertEquals(new BigDecimal("72"), civic.getAftermarketSupport());
         assertFalse(civic.isDiscontinuedMake());
         assertEquals(500, civic.getCargoCapacityLbs());
         assertEquals(5, civic.getSeatingCapacity());

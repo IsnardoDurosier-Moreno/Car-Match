@@ -32,7 +32,8 @@ class FuelEconomyExclusionsTest {
 
     private static Car car(String id, String make, Integer mpg, int price) {
         return new Car(id, make, "Model " + id, "Base", 2022, BodyStyle.SEDAN, BigDecimal.valueOf(price + 5000),
-                BigDecimal.valueOf(price), 200, mpg, mpg, 80, Drivetrain.FWD, 4, Transmission.CVT, 50, false, 400, 5);
+                BigDecimal.valueOf(price), 200, mpg, mpg, BigDecimal.valueOf(80),
+                Drivetrain.FWD, 4, Transmission.CVT, BigDecimal.valueOf(50), false, 400, 5);
     }
 
     private static final List<Car> CARS = List.of(

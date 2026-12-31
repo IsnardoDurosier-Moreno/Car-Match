@@ -24,11 +24,13 @@ public class Car {
     // (always the case for a BEV or PHEV, option A). Never 0, never estimated, never MPGe.
     private final Integer mpgCity;
     private final Integer mpgHighway;
-    private final Integer reliabilityScore;   // 1-100, or null: not assessed yet (see CURATION.md)
+    // 1-100 with decimals as published (rubric version 1 calculates it, never rounded), or null: not assessed yet
+    // (see CURATION.md).
+    private final BigDecimal reliabilityScore;
     private final Drivetrain drivetrain;
     private final int engineCylinders;
     private final Transmission transmission;
-    private final Integer aftermarketSupport; // 1-100, or null: not assessed yet
+    private final BigDecimal aftermarketSupport; // as reliabilityScore
     private final boolean discontinuedMake;
     private final int cargoCapacityLbs;
     private final int seatingCapacity;
@@ -50,11 +52,11 @@ public class Car {
             int horsepower,
             Integer mpgCity,
             Integer mpgHighway,
-            Integer reliabilityScore,
+            BigDecimal reliabilityScore,
             Drivetrain drivetrain,
             int engineCylinders,
             Transmission transmission,
-            Integer aftermarketSupport,
+            BigDecimal aftermarketSupport,
             boolean discontinuedMake,
             int cargoCapacityLbs,
             int seatingCapacity) {
@@ -82,11 +84,11 @@ public class Car {
             int horsepower,
             Integer mpgCity,
             Integer mpgHighway,
-            Integer reliabilityScore,
+            BigDecimal reliabilityScore,
             Drivetrain drivetrain,
             int engineCylinders,
             Transmission transmission,
-            Integer aftermarketSupport,
+            BigDecimal aftermarketSupport,
             boolean discontinuedMake,
             int cargoCapacityLbs,
             int seatingCapacity,
@@ -212,8 +214,11 @@ public class Car {
         return fuelEconomyProvenance != null ? MpgSource.SOURCE_RECORD : MpgSource.FIXTURE;
     }
 
-    /** The approved reliability score (1-100), or null if this configuration has not been assessed yet. */
-    public Integer getReliabilityScore() {
+    /**
+     * The published reliability score (1-100, decimals kept), or null if this configuration has not been assessed
+     * yet.
+     */
+    public BigDecimal getReliabilityScore() {
         return reliabilityScore;
     }
 
@@ -229,8 +234,8 @@ public class Car {
         return transmission;
     }
 
-    /** The approved aftermarket-support score (1-100), or null if not assessed yet. */
-    public Integer getAftermarketSupport() {
+    /** The published aftermarket-support score (1-100, decimals kept), or null if not assessed yet. */
+    public BigDecimal getAftermarketSupport() {
         return aftermarketSupport;
     }
 

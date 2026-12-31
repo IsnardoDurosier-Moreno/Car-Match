@@ -4,6 +4,7 @@ import com.dealership.repository.RepositoryException;
 import org.postgresql.util.PSQLException;
 
 import javax.sql.DataSource;
+import java.math.BigDecimal;
 import java.sql.Array;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -27,7 +28,7 @@ import java.util.List;
 public class AssessmentPublisher {
 
     /** What was published. */
-    public record Published(int assessmentId, String dimension, int finalScore, int configurationsUpdated,
+    public record Published(int assessmentId, String dimension, BigDecimal finalScore, int configurationsUpdated,
                             List<Integer> superseded) {}
 
     /** One inconsistency between the catalogue's scores and the assessment records. */
@@ -59,7 +60,7 @@ public class AssessmentPublisher {
                     rs.next();
                     Array superseded = rs.getArray("superseded_ids");
                     return new Published(assessmentId, rs.getString("published_dimension"),
-                            rs.getInt("published_score"), rs.getInt("configurations_updated"),
+                            rs.getBigDecimal("published_score"), rs.getInt("configurations_updated"),
                             Arrays.asList((Integer[]) superseded.getArray()));
                 }
             }

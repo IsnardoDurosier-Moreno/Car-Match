@@ -37,8 +37,8 @@ public final class PublishAssessmentMain {
             switch (args[0]) {
                 case "publish" -> {
                     AssessmentPublisher.Published p = publisher.publish(Integer.parseInt(args[1]), args[2]);
-                    System.out.printf("Published assessment %d: %s = %d for %d configuration(s); superseded %s%n",
-                            p.assessmentId(), p.dimension(), p.finalScore(), p.configurationsUpdated(),
+                    System.out.printf("Published assessment %d: %s = %s for %d configuration(s); superseded %s%n",
+                            p.assessmentId(), p.dimension(), p.finalScore().toPlainString(), p.configurationsUpdated(),
                             p.superseded());
                 }
                 case "withdraw" -> {

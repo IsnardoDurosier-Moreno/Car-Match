@@ -139,7 +139,7 @@ class RecommendationEngineTest {
         assertTrue(top.getCar().getUsedMarketValue().compareTo(BigDecimal.ZERO) > 0);
         assertTrue(top.getCar().getHorsepower() > 0);
         assertTrue(top.getCar().getMpgAverage() > 0);
-        assertTrue(top.getCar().getReliabilityScore() >= 0);
-        assertTrue(top.getCar().getAftermarketSupport() >= 0);
+        assertTrue(top.getCar().getReliabilityScore().signum() > 0);
+        assertTrue(top.getCar().getAftermarketSupport().signum() > 0);
     }
 }

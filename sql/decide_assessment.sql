@@ -1,5 +1,5 @@
--- The owner's decision on one PROPOSED assessment (CURATION.md). Only the OWNER role can make these changes; each is
--- logged in assessment_events with your name and note.
+-- The owner's decision on one PROPOSED assessment (CURATION.md, rubric version 1). Only the OWNER role can make these
+-- changes; each is logged in assessment_events with your name and note.
 --
 -- Copy this file, keep ONE of the three choices below, replace every <...> value, and run it in psql:
 --   psql -U postgres -h localhost -d car_dealership -f my_decision.sql
@@ -14,10 +14,15 @@ BEGIN;
 
 SELECT assessment_act_as('OWNER', '<your name>', '<why: the reason for this decision>');
 
--- 1. Approve with your final score (1-100). The confidence label (LOW, MEDIUM, HIGH) is kept as proposed unless you
---    change it here; if you do, the note above must say why.
-UPDATE assessments SET status = 'APPROVED', final_score = <1-100>, confidence = '<LOW, MEDIUM or HIGH>'
-WHERE id = <assessment id>;
+-- 1. Approve. Each area's final score is its proposed score unless you give your own (whole numbers 1-100, as a JSON
+--    object; '{}' keeps every proposed score). The final score is then calculated from the final area scores, never
+--    typed. The confidence label and the band are kept as proposed unless you give new ones (NULL keeps them); if
+--    you change the label, the note above must say why. A final score of 90 or more, or the 90-100 band, needs HIGH:
+--    otherwise the approval is refused. Returns the final score.
+SELECT approve_assessment(<assessment id>,
+                          '{"<AREA>": <your score>}',          -- or '{}'
+                          <'LOW', 'MEDIUM' or 'HIGH', or NULL>,
+                          <band 90, 75, 60, 40, 20 or 1, or NULL>);
 
 -- 2. Reject it (it stays on record, never published):
 -- UPDATE assessments SET status = 'REJECTED' WHERE id = <assessment id>;

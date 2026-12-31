@@ -12,6 +12,7 @@ import com.dealership.policy.DealershipPolicy;
 import com.dealership.config.CatalogueInfo;
 import com.dealership.config.DatabaseConfig;
 import com.dealership.config.DatabaseMigrations;
+import com.dealership.explanation.ScoreText;
 import com.dealership.repository.CarRepository;
 import com.dealership.repository.ExcludedMakesCarRepository;
 import com.dealership.repository.InMemoryCarRepository;
@@ -147,7 +148,7 @@ public class Main {
                 breakdown.total(), breakdown.potential(), breakdown.coverage());
     }
 
-    private static String scoreText(Integer score) {
-        return score == null ? "not assessed" : score + "/100";
+    private static String scoreText(BigDecimal score) {
+        return score == null ? "not assessed" : ScoreText.of(score) + "/100";
     }
 }

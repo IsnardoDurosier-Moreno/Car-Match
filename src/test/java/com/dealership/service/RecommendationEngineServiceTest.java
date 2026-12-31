@@ -36,8 +36,8 @@ class RecommendationEngineServiceTest {
     private static Car car(String id, long usedPrice) {
         return new Car(id, "Make", "Model " + id, "Base", 2020, BodyStyle.SEDAN,
                 BigDecimal.valueOf(usedPrice + 5000), BigDecimal.valueOf(usedPrice),
-                180, 30, 38, 85, Drivetrain.FWD, 4, Transmission.AUTOMATIC,
-                60, false, 900, 5);
+                180, 30, 38, BigDecimal.valueOf(85), Drivetrain.FWD, 4, Transmission.AUTOMATIC,
+                BigDecimal.valueOf(60), false, 900, 5);
     }
 
     private static UserPreferences budget(long max) {

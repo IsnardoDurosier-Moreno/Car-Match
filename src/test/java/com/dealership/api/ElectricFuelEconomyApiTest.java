@@ -58,7 +58,8 @@ class ElectricFuelEconomyApiTest {
 
     private static Car car(String id, Powertrain powertrain, FuelEconomyProvenance provenance) {
         return new Car(id, "Make", "Model " + id, "Base", 2024, BodyStyle.SEDAN, BigDecimal.valueOf(25000),
-                BigDecimal.valueOf(20000), 200, null, null, 80, Drivetrain.FWD, 0, Transmission.AUTOMATIC, 50, false,
+                BigDecimal.valueOf(20000), 200, null, null, BigDecimal.valueOf(80),
+                Drivetrain.FWD, 0, Transmission.AUTOMATIC, BigDecimal.valueOf(50), false,
                 400, 5, powertrain, null, provenance);
     }
 

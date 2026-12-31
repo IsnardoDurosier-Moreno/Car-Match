@@ -1,6 +1,6 @@
 # Human-reviewed vehicle assessments
 
-**Status: rubric version 1 was approved by the owner on 2026-12-30.** The record, lifecycle, validation and publishing rules are enforced by the database (V3, V4). Version 1 changes several of the rules V3 and V4 enforce: one model year per reliability assessment, a score for each area, a calculated final score with decimals, and both powertrain codes required. **The database will enforce version 1 from V6** (Stage 5, item 16). Until then, no real assessment is entered, because V3 and V4 would accept one that breaks version 1. Every published score is a decision the owner made.
+**Status: rubric version 1 was approved by the owner on 2026-12-30.** The record, lifecycle, validation and publishing rules are enforced by the database (V3, V4), and **version 1 is enforced from V6** (Stage 5, item 16): one model year per reliability assessment, a score for each area, a calculated final score with decimals, and both powertrain codes required. Every published score is a decision the owner made.
 
 CarMatch has two human-reviewed dimensions, both scored **1-100**:
 
@@ -48,7 +48,7 @@ For each facet (engine, transmission, drivetrain), an assessment has a scope:
 | ANY | the evidence applies whatever the value; needs a written justification |
 | UNKNOWN | not known; never approved, and never treated as ANY |
 
-- **Reliability** needs a SPECIFIED engine and transmission. Drivetrain may be ANY with a justification.
+- **Reliability** needs a SPECIFIED engine, transmission and drivetrain (owner, 2026-12-31: the assessment covers the specific drivetrain too).
 
 - **Aftermarket support** may use ANY for any facet, with a justification.
 
@@ -64,7 +64,7 @@ Each assessment researches and scores every area of its dimension. No findings a
 
 - **Aftermarket support (eight categories):** performance parts; cosmetic parts; functional parts; independent manufacturers; replacement parts; community; documentation; tuning support.
 
-- **Every area must be assessed before approval.** An area left NOT_ASSESSED or INCONCLUSIVE blocks approval.
+- **Every area must be assessed and scored before submission** (owner, 2026-12-31: the owner only reviews complete work). An area left NOT_ASSESSED or INCONCLUSIVE, concluded INCONCLUSIVE, or without a score blocks submission.
 
 - **An area with no reported problems is flagged** for the reviewer, who researches it further (AI-assisted) and reaches a conclusion. It never gets a default value. A search that finds nothing is still never positive evidence (see Basis below): if no REPORTED evidence turns up, the area can't be concluded POSITIVE and the assessment waits.
 
@@ -132,7 +132,7 @@ Shoppers never see a score. They see the description of the band the reviewer pl
 
 1. The reviewer scores each of the seven areas 1-100, reading the band table below for that area, and writes a note explaining any low area score.
 2. The final score is the **harmonic mean** of the seven area scores: 7 / (1/a1 + 1/a2 + ... + 1/a7). It is not rounded. A low area pulls the result down more than an ordinary average would: one area at 25 and six at 90 give 65.6, not 80.7.
-3. **Cap:** a final score of 90 or more needs the HIGH confidence label. With MEDIUM or LOW, the score is held below 90 and the top band's description is not used.
+3. **Cap:** a final score of 90 or more, or the 90-100 band, needs the HIGH confidence label. With MEDIUM or LOW, submission and approval are refused (owner, 2026-12-31): the reviewer either raises the confidence with the evidence to support it or revisits the area scores. The score is never held at 89.99.
 4. The reviewer decides which band description the score falls into, using their best unbiased judgement; there is no separate rule for scores near a band edge.
 
 | Band | Description |
@@ -148,7 +148,7 @@ The top band is narrower than the others on purpose: a high score should be hard
 
 Factors weighed within each area: severity (safety-related failures count here, as one severity factor among others); how often it occurs; repair cost (tiers below); affected scope; whether a fix exists (recall, revised part, redesign); and the age and mileage when failures start.
 
-**Repair-cost tiers** (set on 2026-12-30; may be revised later, with a new date). A repair is placed in a tier by the **midpoint** of its cost range (independent shop to dealer, parts and labour), as a share of the car-year's **typical used value**:
+**Repair-cost tiers** (set on 2026-12-30; may be revised later, with a new date; guidance for the reviewer, not recorded or checked by the database, owner 2026-12-31). A repair is placed in a tier by the **midpoint** of its cost range (independent shop to dealer, parts and labour), as a share of the car-year's **typical used value**:
 
 | Tier | Repair cost, share of typical used value | Wording it defines |
 |---|---|---|
@@ -194,7 +194,7 @@ Every assessment keeps:
 
 - the six confidence factors, the overall label and its reasoning, and the research summary, including conflicts and limits
 
-- proposed area scores (from research) and the final area scores (owner's decision, set only on approval); the **final score** is calculated from the final area scores (harmonic mean for reliability, capped average for aftermarket), together with the band description the reviewer chose
+- proposed area scores (from research, whole numbers 1-100) and the final area scores (owner's decision, set only on approval with `approve_assessment`: the proposed score unless the owner gives another); the **final score** is calculated from the final area scores (harmonic mean for reliability, capped average for aftermarket), together with the band description the reviewer chose
 
 - rubric (methodology) version, revision number, and the history: who created it and who made every status change (role OWNER or RESEARCHER, a name, a note, a time)
 
@@ -261,6 +261,6 @@ research (AI-assisted, outside the app) -> sql/record_assessment.sql (DRAFT, the
         -> PublishAssessmentMain publish | withdraw | check -> catalogue score
 ```
 
-- **Now (Stage 5):** the tables and rules are migrations `V3__assessment_records.sql` and `V4__assessment_publishing.sql` (see [ARCHITECTURE.md](ARCHITECTURE.md)); V6 (item 16) brings them in line with rubric version 1. The psql templates record research and the owner's decision; `PublishAssessmentMain` publishes, withdraws, and runs the consistency check. The database enforces every rule, whoever writes. No dashboard, no automated research.
+- **Now (Stage 5):** the tables and rules are migrations `V3__assessment_records.sql`, `V4__assessment_publishing.sql` and `V6__rubric_version_1.sql` (see [ARCHITECTURE.md](ARCHITECTURE.md)). The psql templates record research and the owner's decision; `PublishAssessmentMain` publishes, withdraws, and runs the consistency check. The database enforces every rule, whoever writes. No dashboard, no automated research.
 
 - **Later:** an automated research assistant that only uses sources whose terms allow it, and an admin page for reviewing proposals (with Stage 7's users and Stage 8's frontend). Both are out of scope for Stage 5.

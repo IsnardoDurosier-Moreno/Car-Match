@@ -94,11 +94,11 @@ public final class CarSeedData {
                 Integer.parseInt(f[9]),             // horsepower
                 optionalInt(f[10]),                 // mpg_city: empty = not assessed (never 0)
                 optionalInt(f[11]),                 // mpg_highway
-                Integer.parseInt(f[12]),            // reliability_score
+                new BigDecimal(f[12]),              // reliability_score
                 Drivetrain.valueOf(f[13]),
                 Integer.parseInt(f[14]),            // engine_cylinders
                 Transmission.valueOf(f[15]),
-                Integer.parseInt(f[16]),            // aftermarket_support
+                new BigDecimal(f[16]),              // aftermarket_support
                 discontinued,
                 Integer.parseInt(f[17]),            // cargo_capacity_lbs
                 Integer.parseInt(f[18]));           // seating_capacity

@@ -97,18 +97,18 @@ public class RecommendationResponse {
         private final MpgSource mpgSource;
         private final Powertrain powertrain;
         private final FuelEconomySourceDto fuelEconomySource;
-        private final Integer reliabilityScore;     // null in JSON: not assessed yet
+        private final BigDecimal reliabilityScore;     // null in JSON: not assessed yet
         private final Drivetrain drivetrain;
         private final int engineCylinders;
         private final Transmission transmission;
-        private final Integer aftermarketSupport;   // null in JSON: not assessed yet
+        private final BigDecimal aftermarketSupport;   // null in JSON: not assessed yet
 
         public CarDto(
                 String id, String make, String model, int year, BodyStyle bodyStyle,
                 BigDecimal msrp, BigDecimal usedMarketValue, int horsepower, Integer mpgAverage, Integer mpgCombined,
                 MpgSource mpgSource, Powertrain powertrain, FuelEconomySourceDto fuelEconomySource,
-                Integer reliabilityScore, Drivetrain drivetrain, int engineCylinders,
-                Transmission transmission, Integer aftermarketSupport) {
+                BigDecimal reliabilityScore, Drivetrain drivetrain, int engineCylinders,
+                Transmission transmission, BigDecimal aftermarketSupport) {
             this.id = id;
             this.make = make;
             this.model = model;
@@ -142,11 +142,11 @@ public class RecommendationResponse {
         public MpgSource getMpgSource() { return mpgSource; }
         public Powertrain getPowertrain() { return powertrain; }
         public FuelEconomySourceDto getFuelEconomySource() { return fuelEconomySource; }
-        public Integer getReliabilityScore() { return reliabilityScore; }
+        public BigDecimal getReliabilityScore() { return reliabilityScore; }
         public Drivetrain getDrivetrain() { return drivetrain; }
         public int getEngineCylinders() { return engineCylinders; }
         public Transmission getTransmission() { return transmission; }
-        public Integer getAftermarketSupport() { return aftermarketSupport; }
+        public BigDecimal getAftermarketSupport() { return aftermarketSupport; }
 
         public static CarDto from(Car car) {
             return new CarDto(

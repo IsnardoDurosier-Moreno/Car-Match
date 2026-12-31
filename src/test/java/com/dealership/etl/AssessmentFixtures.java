@@ -7,23 +7,29 @@ import java.sql.SQLException;
 import java.sql.Statement;
 
 /**
- * Builds assessment records the way a person would (V3, V4): inside one transaction, name the actor, insert a DRAFT,
- * then change its status. All values are made up for tests.
+ * Builds assessment records the way a person would (V3, V4, V6): inside one transaction, name the actor, insert a
+ * DRAFT, then change its status. All values are made up for tests.
  * <p>
- * {@link #draft} is complete and valid (it can be submitted and approved as it is): all research areas recorded as
- * NOT_ASSESSED, all six confidence factors, a confidence label with reasoning. Reliability drafts specify the test
- * engine, so call {@link #giveTestEngine} first. {@link #bareDraft} is only the assessment row and its coverage.
+ * {@link #draft} is complete and valid under rubric version 1 (it can be submitted and approved as it is): every area
+ * LIMITED with a MIXED conclusion, the same proposed score and one finding backed by an isolated, direct, reported
+ * source for each covered configuration; all six confidence factors; a confidence label with reasoning; a band.
+ * Reliability drafts specify the test engine and transmission code, so call {@link #givePowertrainCodes} first.
+ * {@link #bareDraft} is only the assessment row and its coverage.
  */
 final class AssessmentFixtures {
 
     static final String RESEARCHER = "SELECT assessment_act_as('RESEARCHER', 'test researcher')";
     static final String OWNER = "SELECT assessment_act_as('OWNER', 'test owner')";
 
-    static final String[] RELIABILITY_AREAS = {"RECURRING_PROBLEMS", "SEVERITY_AND_REPAIR_COST",
-            "AFFECTED_SCOPE_AND_FIXES", "LONG_TERM_OWNERSHIP"};
+    static final String[] RELIABILITY_AREAS = {"ENGINE", "TRANSMISSION", "COOLING_SYSTEM", "ELECTRICAL_ARCHITECTURE",
+            "CHASSIS_AND_SUSPENSION", "BRAKES", "MAINTENANCE_DEMANDS"};
     static final String[] AFTERMARKET_AREAS = {"PERFORMANCE_PARTS", "COSMETIC_PARTS", "FUNCTIONAL_PARTS",
             "INDEPENDENT_MANUFACTURERS", "REPLACEMENT_PARTS", "COMMUNITY", "DOCUMENTATION", "TUNING_SUPPORT"};
     static final String[] FACTORS = {"INDEPENDENCE", "QUALITY", "RECENCY", "APPLICABILITY", "CONFLICTS", "GAPS"};
+
+    /** The test engine's code and the test transmission code every configuration gets. */
+    static final String ENGINE_CODE = "TEST1";
+    static final String TRANSMISSION_CODE = "TEST-CVT";
 
     private AssessmentFixtures() {
     }
@@ -53,19 +59,29 @@ final class AssessmentFixtures {
         }
     }
 
-    /** Gives every configuration the engine (Test, TEST1), so a reliability scope can specify it. */
-    static void giveTestEngine(DataSource db) throws SQLException {
-        transaction(db, "INSERT INTO engines (builder, engine_code) VALUES ('Test', 'TEST1') ON CONFLICT DO NOTHING",
-                "UPDATE configurations SET engine_id = (SELECT id FROM engines WHERE engine_code = 'TEST1')");
+    /**
+     * Gives every configuration the engine (Test, TEST1) and the transmission code TEST-CVT, so a reliability scope
+     * can specify both codes (rubric version 1 requires them).
+     */
+    static void givePowertrainCodes(DataSource db) throws SQLException {
+        transaction(db, "INSERT INTO engines (builder, engine_code) VALUES ('Test', '" + ENGINE_CODE
+                        + "') ON CONFLICT DO NOTHING",
+                "UPDATE configurations SET engine_id = (SELECT id FROM engines WHERE engine_code = '" + ENGINE_CODE
+                        + "'), transmission_code = '" + TRANSMISSION_CODE + "'");
     }
 
-    /** An INSERT for a DRAFT assessment with a complete scope (engine ANY, transmission CVT, drivetrain FWD). */
+    /**
+     * An INSERT for a DRAFT model-year-2024 assessment with a complete scope for aftermarket (engine ANY, CVT, FWD,
+     * one generation); a reliability draft still needs its engine and code ({@link #draft} adds them).
+     */
     static String insertDraft(String dimension) {
-        return "INSERT INTO assessments (dimension, title, year_from, year_to, engine_scope, engine_scope_note, "
-                + "transmission_scope, transmission, drivetrain_scope, drivetrain, proposed_score, confidence, "
+        String generation = "AFTERMARKET".equals(dimension) ? "'test: one generation'" : "NULL";
+        return "INSERT INTO assessments (dimension, title, year_from, year_to, generation_note, engine_scope, "
+                + "engine_scope_note, transmission_scope, transmission, drivetrain_scope, drivetrain, confidence, "
                 + "confidence_reasoning, summary, methodology_version) VALUES ('" + dimension
-                + "', 'test configuration', 2024, 2024, 'ANY', 'test: every engine', 'SPECIFIED', 'CVT', "
-                + "'SPECIFIED', 'FWD', 70, 'MEDIUM', 'test reasoning', 'test summary', 'test-v0') RETURNING id";
+                + "', 'test configuration', 2024, 2024, " + generation + ", 'ANY', 'test: every engine', "
+                + "'SPECIFIED', 'CVT', 'SPECIFIED', 'FWD', 'MEDIUM', 'test reasoning', 'test summary', '1') "
+                + "RETURNING id";
     }
 
     /** Only the assessment row and its coverage, created by the test researcher; returns its id. */
@@ -78,22 +94,51 @@ final class AssessmentFixtures {
         return id;
     }
 
-    /**
-     * A complete, valid DRAFT. Reliability: the test engine SPECIFIED, CVT without a code (with the written
-     * justification), FWD. Aftermarket: any engine (justified), CVT, FWD.
-     */
+    /** The band a score falls into, by its lowest score: the band a careful reviewer would choose. */
+    static int bandFor(double score) {
+        for (int band : new int[] {90, 75, 60, 40, 20}) {
+            if (score >= band) {
+                return band;
+            }
+        }
+        return 1;
+    }
+
+    /** A complete, valid DRAFT whose every area has the proposed score 70. */
     static int draft(DataSource db, String dimension, String... publicIds) throws SQLException {
+        return draft(db, dimension, 70, publicIds);
+    }
+
+    /**
+     * A complete, valid DRAFT whose every area has the given proposed score (so the calculated score is that score).
+     * Reliability: the test engine and transmission code SPECIFIED, CVT, FWD. Aftermarket: any engine (justified),
+     * CVT, FWD. A score of 90 or more gets the HIGH label (the cap); anything lower, MEDIUM.
+     */
+    static int draft(DataSource db, String dimension, int areaScore, String... publicIds) throws SQLException {
         int id = bareDraft(db, dimension, publicIds);
         String where = " WHERE id = " + id;
         if ("RELIABILITY".equals(dimension)) {
             transaction(db, "UPDATE assessments SET engine_scope = 'SPECIFIED', engine_scope_note = NULL, "
-                    + "engine_id = (SELECT id FROM engines WHERE engine_code = 'TEST1'), "
-                    + "transmission_scope_note = 'test: the CVT type identifies the only variant'" + where);
+                    + "engine_id = (SELECT id FROM engines WHERE engine_code = '" + ENGINE_CODE + "'), "
+                    + "transmission_code = '" + TRANSMISSION_CODE + "'" + where);
         }
+        transaction(db, "UPDATE assessments SET band = " + bandFor(areaScore)
+                + (areaScore >= 90 ? ", confidence = 'HIGH'" : "") + where);
+        transaction(db, "INSERT INTO sources (url, title, source_kind, accessed_on) VALUES ('https://example.org/"
+                + "assessment-" + id + "', 'test source', 'FORUM', '2026-12-31')");
         String[] areas = "RELIABILITY".equals(dimension) ? RELIABILITY_AREAS : AFTERMARKET_AREAS;
         for (String area : areas) {
-            transaction(db, "INSERT INTO research_areas (assessment_id, dimension, area, status, summary) VALUES ("
-                    + id + ", '" + dimension + "', '" + area + "', 'NOT_ASSESSED', 'test: not researched')");
+            transaction(db,
+                    "INSERT INTO research_areas (assessment_id, dimension, area, status, conclusion, summary, "
+                            + "proposed_score) VALUES (" + id + ", '" + dimension + "', '" + area + "', 'LIMITED', "
+                            + "'MIXED', 'test: researched', " + areaScore + ")",
+                    "INSERT INTO findings (research_area_id, statement) SELECT id, 'test finding' FROM research_areas "
+                            + "WHERE assessment_id = " + id + " AND area = '" + area + "'",
+                    "INSERT INTO finding_evidence (finding_id, source_id, configuration_id, relation, direction, "
+                            + "evidence_kind, basis) SELECT (SELECT max(id) FROM findings), "
+                            + "(SELECT id FROM sources WHERE url = 'https://example.org/assessment-" + id + "'), "
+                            + "ac.configuration_id, 'DIRECT', 'SUPPORTS', 'ISOLATED', 'REPORTED' "
+                            + "FROM assessment_configurations ac WHERE ac.assessment_id = " + id);
         }
         for (String factor : FACTORS) {
             transaction(db, "INSERT INTO confidence_factors VALUES (" + id + ", '" + factor
@@ -111,16 +156,16 @@ final class AssessmentFixtures {
         transaction(db, OWNER, "UPDATE assessments SET status = '" + status + "' WHERE id = " + id);
     }
 
-    static void approve(DataSource db, int id, int finalScore) throws SQLException {
-        transaction(db, OWNER, "UPDATE assessments SET status = 'APPROVED', final_score = " + finalScore
-                + " WHERE id = " + id);
+    /** The owner approves the proposed area scores as they are; returns the calculated final score. */
+    static String approve(DataSource db, int id) throws SQLException {
+        return transaction(db, OWNER, "SELECT approve_assessment(" + id + ")");
     }
 
-    /** Created complete, submitted, and approved by the owner with the given score; returns its id. */
-    static int approved(DataSource db, String dimension, int finalScore, String... publicIds) throws SQLException {
-        int id = draft(db, dimension, publicIds);
+    /** Created complete with every area scored {@code areaScore}, submitted, and approved; returns its id. */
+    static int approved(DataSource db, String dimension, int areaScore, String... publicIds) throws SQLException {
+        int id = draft(db, dimension, areaScore, publicIds);
         submit(db, id);
-        approve(db, id, finalScore);
+        approve(db, id);
         return id;
     }
 }

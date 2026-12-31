@@ -15,8 +15,8 @@ class CarTest {
         return new Car(
                 "t-" + modelYear, "Honda", "Civic", "Base", modelYear, BodyStyle.SEDAN,
                 MSRP, USED_VALUE,
-                158, 32, 42, 88, Drivetrain.FWD, 4, Transmission.CVT,
-                72, false, 500, 5);
+                158, 32, 42, BigDecimal.valueOf(88), Drivetrain.FWD, 4, Transmission.CVT,
+                BigDecimal.valueOf(72), false, 500, 5);
     }
 
     @Test

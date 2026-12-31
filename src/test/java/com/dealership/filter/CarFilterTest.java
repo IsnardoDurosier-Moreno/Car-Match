@@ -27,8 +27,8 @@ class CarFilterTest {
         testCar = new Car(
                 "test-1", "Honda", "Civic", "Base", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
-                158, 32, 42, 88, Drivetrain.FWD, 4, Transmission.CVT,
-                72, false, 500, 5);
+                158, 32, 42, BigDecimal.valueOf(88), Drivetrain.FWD, 4, Transmission.CVT,
+                BigDecimal.valueOf(72), false, 500, 5);
     }
 
     @Test
@@ -209,8 +209,8 @@ class CarFilterTest {
         Car oldCar = new Car(
                 "old-1", "Toyota", "Camry", "Base", 1998, BodyStyle.SEDAN,
                 BigDecimal.valueOf(20000), BigDecimal.valueOf(3500),
-                133, 23, 31, 82, Drivetrain.FWD, 4, Transmission.AUTOMATIC,
-                50, false, 400, 5);
+                133, 23, 31, BigDecimal.valueOf(82), Drivetrain.FWD, 4, Transmission.AUTOMATIC,
+                BigDecimal.valueOf(50), false, 400, 5);
 
         UserPreferences prefs = UserPreferences.builder()
                 .preferredBudgetMin(BigDecimal.valueOf(1000))
@@ -231,8 +231,8 @@ class CarFilterTest {
         Car car2025 = new Car(
                 "t-2025", "Honda", "Civic", "Base", 2025, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
-                158, 32, 42, 88, Drivetrain.FWD, 4, Transmission.CVT,
-                72, false, 500, 5);
+                158, 32, 42, BigDecimal.valueOf(88), Drivetrain.FWD, 4, Transmission.CVT,
+                BigDecimal.valueOf(72), false, 500, 5);
 
         UserPreferences prefs = UserPreferences.builder()
                 .preferredBudgetMin(BigDecimal.valueOf(20000))
@@ -250,8 +250,8 @@ class CarFilterTest {
         Car car2026 = new Car(
                 "t-2026", "Honda", "Civic", "Base", 2026, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
-                158, 32, 42, 88, Drivetrain.FWD, 4, Transmission.CVT,
-                72, false, 500, 5);
+                158, 32, 42, BigDecimal.valueOf(88), Drivetrain.FWD, 4, Transmission.CVT,
+                BigDecimal.valueOf(72), false, 500, 5);
 
         UserPreferences prefs = UserPreferences.builder()
                 .preferredBudgetMin(BigDecimal.valueOf(20000))

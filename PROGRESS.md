@@ -3,10 +3,9 @@
 ## Current status
 
 - **Stage:** 5 (Vehicle data import), in progress. Stages 0-4 complete.
-- **Branch:** `stage-5-curation-rubrics` (items 8 and 11: rubric version 1 recorded in CURATION.md; items 16 and 17
-  added). Item 10 was merged as #25.
-- **Open in Stage 5:** item 1 (fueleconomy.gov still answers 503), item 16 (V6: the database enforces rubric version
-  1), item 17 (the consistency check split). No real assessment is entered before V6.
+- **Branch:** `stage-5-v6-rubric-v1` (item 16: V6, the database enforces rubric version 1). Items 8 and 11 were
+  merged as #26.
+- **Open in Stage 5:** item 1 (fueleconomy.gov still answers 503), item 17 (the consistency check split).
 
 ## Stage progress
 
@@ -19,7 +18,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 2 | SQL and database design | **100%** (10 of 10) |
 | 3 | JDBC | **100%** (8 of 8) |
 | 4 | Backend architecture | **100%** (9 of 9) |
-| 5 | Vehicle data import (ETL) | **82%** (14 of 17) |
+| 5 | Vehicle data import (ETL) | **88%** (15 of 17) |
 | 6 | REST API (Spring Boot) | 0% |
 | 7 | Users and saved data | 0% |
 | 8 | Frontend | 0% |
@@ -107,9 +106,10 @@ Assessment design (approved 2026-12-28 after the owner's review of CURATION.md; 
   publishing, consistency check, CURATION.md rewrite)
 
 Rubric version 1 (approved 2026-12-30; added to Stage 5 by the owner; each PR authorized separately):
-- [ ] 16. V6: the database enforces rubric version 1 (one model year per reliability assessment, one generation per
+- [x] 16. V6: the database enforces rubric version 1 (one model year per reliability assessment, one generation per
   aftermarket assessment; scores per area and category; final score calculated in PostgreSQL with decimals; both
-  powertrain codes required; same-codes evidence DIRECT; every area assessed before approval; 90+ needs HIGH)
+  powertrain codes required; same-codes evidence DIRECT; every area assessed and scored before submission; 90+ needs
+  HIGH)
 - [ ] 17. Consistency check split: "Problems" (fail) and "Waiting to publish" (listed, doesn't fail)
 
 ## Decisions
@@ -163,6 +163,7 @@ Rubric version 1 (approved 2026-12-30; added to Stage 5 by the owner; each PR au
 | 2026-12-30 | **Rubric version 1, reliability (owner, item 11 review):** (1) one assessment per **model year**: the same model, engine and transmission description can differ between years (revisions), so only the engine and transmission **codes** identify the design; replaces D3's year ranges for reliability. (2) Both codes are **required** (replaces the 2026-12-28 "transmission codes preferred, not required"); an unknown code means not assessed. (3) Evidence from another car or year with exactly the same engine and transmission codes is **DIRECT**; one matching code stays RELATED. Only evidence carries over; each car-year is scored on its own. (4) Seven areas, each scored 1-100: engine, transmission, cooling system, electrical architecture, chassis and suspension, brakes, maintenance demands (frequency, cost and criticality of scheduled maintenance; past maintenance of one vehicle is out, per principle 2). Body, rust and paint are not scored but may get a "worth knowing" note. (5) Final score = **harmonic mean** of the area scores, not rounded, with a note explaining any low area. (6) Every area assessed before approval; an area with no reported problems is flagged for AI-assisted research and a conclusion, never a default value; the V4 rule stays (a search that finds nothing is never positive; no REPORTED evidence means no POSITIVE conclusion, and the assessment waits). (7) Bands kept, wording "across the configuration"; the narrower top band is intended; the number inside a band is the reviewer's best unbiased judgement; the reviewer decides which band description a score falls into (no band-edge rule). (8) Strong evidence = confirmed reliable sources, including owner reports on forums and Reddit, judged overall; a score of 90 or more needs the HIGH confidence label (option a). Option b, a separate yes/no "strong evidence" field, is kept on file to revisit. (9) Safety-related failures are one severity factor among others. (10) Factors kept: severity, frequency, repair cost, affected scope, fix exists, failure onset. |
 | 2026-12-30 | **Repair-cost tiers and aftermarket rubric (owner):** tiers (set on 2026-12-30; may change later) as a share of the car-year's **typical used value**, placed by the **midpoint** of the repair's cost range: Routine under 2%, Moderate 2-10%, Major 10-25%, Severe over 25%. Aftermarket: one assessment per **generation**; bands kept; eight categories each scored, every category assessed, the no-reports flag and V4 rule as for reliability; final score = **plain average, no more than 25 points above the replacement-parts score** (replaces "no weights for categories" for replacement parts); 90 or more needs HIGH. |
 | 2026-12-30 | **Shoppers, V4 review points, sources (owner):** shoppers never see the number, only the band description and a one-line note per flagged area or category; information stays short and calm, never overwhelming. The confidence-label note on approval is kept. The consistency check is split into "Problems" (fail) and "Waiting to publish" (listed, doesn't fail) (item 17; today both fail). carcomplaints.com is a research lead read by hand (terms: all content copyrighted, unverified visitor reports; DATA_SOURCES.md). Items 16 and 17 added to Stage 5; item 8 confirmed. |
+| 2026-12-31 | **V6 design (owner, before item 16):** (1) reliability's drivetrain scope is **SPECIFIED** only (no longer ANY with a justification). (2) Area and category scores are **whole numbers** 1-100; only the calculated score has decimals. (3) A score of 90 or more without the HIGH label **refuses** submission and approval; it is never held at 89.99. (4) Repair-cost tiers are **reviewer guidance only**: nothing records or checks them. (5) Every area is assessed and scored **at submission** (not only at approval), so the owner reviews complete work only. |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -869,3 +870,45 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
 - Open question for V6 planning: drivetrain scope for reliability is still "SPECIFIED, or ANY with a justification"
   (D3); the owner's answer that an assessment covers the specific drivetrain may mean it should be SPECIFIED only.
 - No code changes. fueleconomy.gov: still HTTP 503.
+
+### 2026-12-31 (item 16; branch `stage-5-v6-rubric-v1`: V6, the database enforces rubric version 1)
+- PR #26 (items 8 and 11) was merged. The owner answered the five V6 design questions (decisions table, 2026-12-31):
+  drivetrain SPECIFIED for reliability; whole-number area scores; a 90+ score without HIGH confidence refuses approval
+  (never held at 89.99); repair-cost tiers stay reviewer guidance; every area is complete at submission.
+- Backups before V6: `backups/car_dealership{,_demo}-2026-12-31-before-v6.dump`, verified by restoring into a `_test`
+  database and comparing every table's row count. The local databases stay at V5 until this PR is merged.
+- `V6__rubric_version_1.sql` (new):
+  - Refuses to run if any assessment exists (old-draft assessments can't be converted without inventing area scores);
+    both local databases hold none.
+  - Assessments: rubric version '1' only; one model year for reliability; a written generation justification for
+    aftermarket; the band the reviewer chooses (90, 75, 60, 40, 20, 1); proposed and final scores NUMERIC and
+    calculated by the database, never typed.
+  - Research areas: the seven reliability areas and eight aftermarket categories; a whole-number score (1-100) per
+    area, proposed by the reviewer and final by the owner; a one-line shopper note. New `assessment_notes` for body,
+    rust and paint (noted, never scored).
+  - `assessment_rubric_score`: reliability = harmonic mean of the seven areas, computed exactly; aftermarket =
+    least(plain average, replacement parts + 25).
+  - `assessment_problems` (replaces V4's): every facet SPECIFIED for reliability, both codes, every area SUPPORTED or
+    LIMITED with a conclusion and a score, band chosen, 90+ score or 90-100 band needs HIGH; evidence about another
+    configuration with the same engine and transmission codes counts as DIRECT for reliability.
+  - `assessment_research_flags`: lists areas with no REPORTED evidence (doesn't block; such an area still can't be
+    POSITIVE).
+  - `approve_assessment(id, area scores, confidence, band)`: the only way to approve; the owner may change area scores,
+    the confidence label (with a note) and the band. `revise_assessment` copies the new fields and recalculates.
+  - `car_specs` scores become NUMERIC; `publish_assessment` returns the decimal score.
+- Java: scores are `BigDecimal` from the database to the API (`Car`, row mapper, seed data, scorer, use-case scorer,
+  explainer, CLI, API response, publisher). New `ScoreText`: whole scores print whole ("88"), others with one decimal.
+  The fixture scores load unchanged.
+- Templates `sql/record_assessment.sql` and `sql/decide_assessment.sql` rewritten for version 1. ARCHITECTURE.md
+  (tables, "Rubric version 1 (V6)"), CURATION.md (status, drivetrain, submission rule, cap refuses, tiers as
+  guidance), SCORING.md 4.6 updated.
+- Interpretations for the owner's review: an INCONCLUSIVE area blocks submission (no conclusion reached); research
+  flags don't block; notes topics are BODY, RUST and PAINT only; the owner may change area scores and the band on
+  approval; explanation text shows one decimal (the shopper page should later show band descriptions, not numbers).
+- Tests: assessment tests rewritten for version 1 (validation, records, publisher, fixtures); new
+  `RubricVersion1UpgradeTest` (the demo keeps its 44 scores exactly; an old assessment stops V6 and leaves V5 intact),
+  `ScoreTextTest`, and a scorer test that a calculated 65.625 counts with its decimals.
+  `mvn -q -B clean test`: 571 tests, 0 failures, 0 errors, 0 skipped.
+- Mutation checks: 23 rules broken one at a time (21 in V6, 2 in Java), each caught by a failing test; files restored
+  and compared with clean copies.
+- fueleconomy.gov: still HTTP 503 (item 1 stays open).

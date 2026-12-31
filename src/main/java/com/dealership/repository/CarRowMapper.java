@@ -43,11 +43,11 @@ public class CarRowMapper {
                 rs.getInt("horsepower"),
                 rs.getObject("mpg_city", Integer.class),      // getInt would turn NULL (not assessed) into 0
                 rs.getObject("mpg_highway", Integer.class),
-                rs.getObject("reliability_score", Integer.class),   // getInt would turn NULL into 0
+                rs.getBigDecimal("reliability_score"),   // NUMERIC, exact; NULL stays null (not assessed)
                 Drivetrain.valueOf(rs.getString("drivetrain")),
                 rs.getInt("engine_cylinders"),
                 Transmission.valueOf(rs.getString("transmission")),
-                rs.getObject("aftermarket_support", Integer.class),   // getInt would turn NULL into 0
+                rs.getBigDecimal("aftermarket_support"),
                 rs.getBoolean("discontinued"),
                 rs.getInt("cargo_capacity_lbs"),
                 rs.getInt("seating_capacity"),

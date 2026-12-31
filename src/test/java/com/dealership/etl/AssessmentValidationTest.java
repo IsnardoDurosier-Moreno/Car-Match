@@ -12,7 +12,7 @@ import static com.dealership.etl.AssessmentFixtures.RESEARCHER;
 import static com.dealership.etl.AssessmentFixtures.approve;
 import static com.dealership.etl.AssessmentFixtures.bareDraft;
 import static com.dealership.etl.AssessmentFixtures.draft;
-import static com.dealership.etl.AssessmentFixtures.giveTestEngine;
+import static com.dealership.etl.AssessmentFixtures.givePowertrainCodes;
 import static com.dealership.etl.AssessmentFixtures.submit;
 import static com.dealership.etl.AssessmentFixtures.transaction;
 import static com.dealership.etl.EtlTestData.CIVIC;
@@ -25,9 +25,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Validation (V4, assessment_problems): submitting and approving are refused, with every problem listed at once,
- * unless the scope, the coverage, the research areas, the evidence and the confidence meet the approved rules
- * (D3, D4, the owner's PR 3b decisions). Each test starts from a complete, valid draft and breaks one thing.
+ * Validation (assessment_problems, V4 rewritten by V6 for rubric version 1): submitting and approving are refused,
+ * with every problem listed at once, unless the scope, the coverage, the research areas and their scores, the
+ * evidence, the confidence and the band meet the approved rules. Each test starts from a complete, valid draft and
+ * breaks one thing.
  */
 class AssessmentValidationTest {
 
@@ -41,7 +42,7 @@ class AssessmentValidationTest {
     void setUp() throws Exception {
         db = EtlTestData.freshDatabase();
         new CatalogueLoader(db).load(cars(CIVIC, CIVIC_HATCH));
-        giveTestEngine(db);
+        givePowertrainCodes(db);
         records = new AssessmentPublisher(db);
     }
 
@@ -49,10 +50,20 @@ class AssessmentValidationTest {
         transaction(db, "UPDATE assessments SET " + set + " WHERE id = " + id);
     }
 
+    private void area(int id, String area, String set) throws SQLException {
+        transaction(db, "UPDATE research_areas SET " + set + " WHERE assessment_id = " + id + " AND area = '"
+                + area + "'");
+    }
+
     private void area(int id, String area, String status, String conclusion) throws SQLException {
-        transaction(db, "UPDATE research_areas SET status = '" + status + "', conclusion = "
-                + (conclusion == null ? "NULL" : "'" + conclusion + "'")
-                + " WHERE assessment_id = " + id + " AND area = '" + area + "'");
+        area(id, area, "status = '" + status + "', conclusion = "
+                + (conclusion == null ? "NULL" : "'" + conclusion + "'"));
+    }
+
+    /** A WHERE condition for the evidence links of one area. */
+    private String evidenceOf(int id, String area) {
+        return " finding_id IN (SELECT f.id FROM findings f JOIN research_areas ra ON ra.id = f.research_area_id "
+                + "WHERE ra.assessment_id = " + id + " AND ra.area = '" + area + "')";
     }
 
     /** Adds a finding to the area with one evidence link about the configuration. */
@@ -62,7 +73,7 @@ class AssessmentValidationTest {
                 "INSERT INTO findings (research_area_id, statement) SELECT id, 'test finding' FROM research_areas "
                         + "WHERE assessment_id = " + id + " AND area = '" + area + "' RETURNING id",
                 "INSERT INTO sources (url, source_kind, accessed_on) VALUES ('https://example.org/' || "
-                        + "(SELECT count(*) FROM sources), 'FORUM', '2026-12-28')",
+                        + "(SELECT count(*) FROM sources), 'FORUM', '2026-12-31')",
                 "INSERT INTO finding_evidence (finding_id, source_id, configuration_id, relation, direction, "
                         + "evidence_kind, basis) SELECT (SELECT max(id) FROM findings), (SELECT max(id) FROM sources), "
                         + "id, '" + relation + "', '" + direction + "', '" + kind + "', '" + basis + "' "
@@ -84,7 +95,7 @@ class AssessmentValidationTest {
 
         assertEquals(List.of(), records.problems(id));
         submit(db, id);
-        approve(db, id, 75);
+        assertEquals("70", approve(db, id));
         assertEquals("APPROVED", query(db, "SELECT status FROM assessments WHERE id = " + id));
     }
 
@@ -95,11 +106,11 @@ class AssessmentValidationTest {
         submitRefused(id,
                 "it covers no configurations (add rows to assessment_configurations)",
                 "engine scope is ANY; reliability needs a SPECIFIED engine",
-                "transmission: the type CVT is given without a code and without a justification of why the type "
-                        + "identifies the variant (transmission_scope_note)",
-                "research areas not recorded: RECURRING_PROBLEMS, SEVERITY_AND_REPAIR_COST, AFFECTED_SCOPE_AND_FIXES, "
-                        + "LONG_TERM_OWNERSHIP",
-                "confidence factors not recorded: INDEPENDENCE, QUALITY, RECENCY, APPLICABILITY, CONFLICTS, GAPS");
+                "transmission: reliability needs the transmission code (transmission_code), not only the type",
+                "research areas not recorded: ENGINE, TRANSMISSION, COOLING_SYSTEM, ELECTRICAL_ARCHITECTURE, "
+                        + "CHASSIS_AND_SUSPENSION, BRAKES, MAINTENANCE_DEMANDS",
+                "confidence factors not recorded: INDEPENDENCE, QUALITY, RECENCY, APPLICABILITY, CONFLICTS, GAPS",
+                "no band: choose the band description the score falls into (band: 90, 75, 60, 40, 20 or 1)");
     }
 
     @Test
@@ -108,13 +119,15 @@ class AssessmentValidationTest {
         submit(db, id);
         execute(db, "UPDATE configurations SET transmission = 'DCT' WHERE public_id = '" + SPORT + "'");
 
-        SQLException e = assertThrows(SQLException.class, () -> approve(db, id, 75));
+        SQLException e = assertThrows(SQLException.class, () -> approve(db, id));
         assertTrue(e.getMessage().contains("can't be APPROVED: configuration " + SPORT
                 + " has a DCT transmission, not CVT"), e.getMessage());
         assertEquals("PROPOSED", query(db, "SELECT status FROM assessments WHERE id = " + id));
+        assertEquals("0", query(db, "SELECT count(final_score) FROM research_areas WHERE assessment_id = " + id),
+                "the refused approval left no final area scores");
     }
 
-    // --- Scope (D3) and transmission identity (owner, PR 3b) ---
+    // --- Scope: one model year, every facet specified, both codes (rubric version 1) ---
 
     @Test
     void anUnknownFacetIsNeverApproved() throws Exception {
@@ -125,9 +138,13 @@ class AssessmentValidationTest {
     }
 
     @Test
-    void reliabilityNeedsASpecifiedEngineAndTransmissionButAftermarketMayUseAny() throws Exception {
+    void reliabilitySpecifiesEveryFacetButAftermarketMayUseAny() throws Exception {
         int reliability = draft(db, "RELIABILITY", SPORT);
-        edit(reliability, "transmission_scope = 'ANY', transmission = NULL, transmission_scope_note = 'all of them'");
+        edit(reliability, "drivetrain_scope = 'ANY', drivetrain = NULL, drivetrain_scope_note = 'all of them'");
+        submitRefused(reliability, "drivetrain scope is ANY; reliability needs a SPECIFIED drivetrain");
+        edit(reliability, "drivetrain_scope = 'SPECIFIED', drivetrain = 'FWD', drivetrain_scope_note = NULL, "
+                + "transmission_scope = 'ANY', transmission = NULL, transmission_code = NULL, "
+                + "transmission_scope_note = 'all of them'");
         submitRefused(reliability, "transmission scope is ANY; reliability needs a SPECIFIED transmission");
 
         int aftermarket = draft(db, "AFTERMARKET", SPORT);
@@ -137,73 +154,115 @@ class AssessmentValidationTest {
     }
 
     @Test
-    void aTransmissionTypeWithoutACodeNeedsAJustification() throws Exception {
+    void reliabilityNeedsBothPowertrainCodes() throws Exception {
         int id = draft(db, "RELIABILITY", SPORT);
-        edit(id, "transmission_scope_note = NULL");
-        submitRefused(id, "transmission: the type CVT is given without a code and without a justification of why the "
-                + "type identifies the variant (transmission_scope_note)");
+        edit(id, "transmission_code = NULL, transmission_scope_note = 'the CVT type identifies the only variant'");
+        submitRefused(id, "transmission: reliability needs the transmission code (transmission_code), not only the "
+                + "type");
 
-        execute(db, "UPDATE configurations SET transmission_code = 'TC-1' WHERE public_id = '" + SPORT + "'");
-        edit(id, "transmission_code = 'TC-1'");   // the exact code: preferred, no justification needed
-        submit(db, id);
-    }
-
-    @Test
-    void severalTransmissionVariantsNeedAJustificationOfWhyTheEvidenceApplies() throws Exception {
-        execute(db, "UPDATE configurations SET transmission_code = 'TC-1' WHERE public_id = '" + SPORT + "'");
-        int id = draft(db, "RELIABILITY", SPORT, HATCH);   // the hatchback's code is unknown: a second variant
-        edit(id, "transmission_scope_note = NULL");
-
-        submitRefused(id, "transmission: the covered configurations have 2 transmission variants (TC-1, unknown code)"
-                + " and no justification says why the evidence applies across them (transmission_scope_note)");
+        edit(id, "transmission_code = 'TEST-CVT'");
+        execute(db, "UPDATE configurations SET transmission_code = NULL WHERE public_id = '" + SPORT + "'");
+        submitRefused(id, "configuration " + SPORT + " has transmission code unknown, not TEST-CVT");
     }
 
     @Test
     void anUnknownValueNeverMatchesASpecifiedOne() throws Exception {
-        execute(db, "UPDATE configurations SET transmission_code = 'TC-1' WHERE public_id = '" + SPORT + "'");
         int id = draft(db, "RELIABILITY", SPORT, HATCH);
-        edit(id, "transmission_code = 'TC-1'");
-        execute(db, "UPDATE configurations SET engine_id = NULL WHERE public_id = '" + HATCH + "'");
+        execute(db, "UPDATE configurations SET engine_id = NULL, transmission_code = NULL WHERE public_id = '"
+                + HATCH + "'");
 
         submitRefused(id,
                 "configuration " + HATCH + " has an unknown engine, not the specified engine",
-                "configuration " + HATCH + " has transmission code unknown, not TC-1");
+                "configuration " + HATCH + " has transmission code unknown, not TEST-CVT");
     }
 
     @Test
-    void everyCoveredConfigurationMatchesTheYearsAndDrivetrain() throws Exception {
+    void reliabilityCoversOneModelYearAndEveryConfigurationMatchesIt() throws Exception {
         int id = draft(db, "RELIABILITY", SPORT);
-        edit(id, "year_from = 2020, year_to = 2023, drivetrain = 'AWD'");
+        SQLException e = assertThrows(SQLException.class, () -> edit(id, "year_from = 2023"));
+        assertTrue(e.getMessage().contains("assessments_one_model_year"), e.getMessage());
 
+        edit(id, "year_from = 2023, year_to = 2023, drivetrain = 'AWD'");
         submitRefused(id,
-                "configuration " + SPORT + " is model year 2024, outside 2020-2023",
+                "configuration " + SPORT + " is model year 2024, outside 2023",
                 "configuration " + SPORT + " is FWD, not AWD");
     }
 
-    // --- Research areas and evidence (D4) ---
+    @Test
+    void aftermarketCoversAGenerationWithAJustification() throws Exception {
+        int id = draft(db, "AFTERMARKET", SPORT);
+        SQLException e = assertThrows(SQLException.class, () -> edit(id, "generation_note = NULL"));
+        assertTrue(e.getMessage().contains("assessments_generation_note"), e.getMessage());
+        e = assertThrows(SQLException.class, () -> edit(id, "year_from = 2025"));
+        assertTrue(e.getMessage().contains("assessments_years"), e.getMessage());
+
+        edit(id, "year_from = 2022, generation_note = 'test: the 2022-2024 generation shares its parts'");
+        submit(db, id);
+    }
+
+    // --- Research areas and evidence ---
+
+    @Test
+    void everyAreaIsAssessedAndScoredBeforeSubmission() throws Exception {
+        int id = draft(db, "RELIABILITY", SPORT);
+        area(id, "ENGINE", "LIMITED", "INCONCLUSIVE");
+        area(id, "TRANSMISSION", "proposed_score = NULL");
+        area(id, "COOLING_SYSTEM", "INCONCLUSIVE", "INCONCLUSIVE");
+        area(id, "BRAKES", "NOT_ASSESSED", null);
+
+        submitRefused(id,
+                "ENGINE concludes INCONCLUSIVE; every area reaches a conclusion before submission",
+                "TRANSMISSION has no score (proposed_score, 1-100)",
+                "COOLING_SYSTEM is INCONCLUSIVE; every area is assessed (SUPPORTED or LIMITED) and scored before "
+                        + "submission",
+                "BRAKES is NOT_ASSESSED; every area is assessed (SUPPORTED or LIMITED) and scored before submission");
+    }
+
+    @Test
+    void everyAreaAndFactorIsRecorded() throws Exception {
+        int id = draft(db, "AFTERMARKET", SPORT);
+        transaction(db, "DELETE FROM finding_evidence WHERE " + evidenceOf(id, "TUNING_SUPPORT"),
+                "DELETE FROM findings WHERE research_area_id = (SELECT id FROM research_areas WHERE assessment_id = "
+                        + id + " AND area = 'TUNING_SUPPORT')",
+                "DELETE FROM research_areas WHERE assessment_id = " + id + " AND area = 'TUNING_SUPPORT'",
+                "DELETE FROM confidence_factors WHERE assessment_id = " + id + " AND factor = 'RECENCY'");
+
+        submitRefused(id, "research areas not recorded: TUNING_SUPPORT", "confidence factors not recorded: RECENCY");
+    }
+
+    @Test
+    void areaScoresAreWholeNumbersFrom1To100() throws Exception {
+        int id = draft(db, "RELIABILITY", SPORT);
+
+        for (String score : List.of("70.5", "0", "101")) {
+            SQLException e = assertThrows(SQLException.class, () -> area(id, "ENGINE", "proposed_score = " + score));
+            assertTrue(e.getMessage().contains("research_areas_proposed_score"), e.getMessage());
+        }
+        assertEquals("70", query(db, "SELECT proposed_score FROM research_areas WHERE assessment_id = " + id
+                + " AND area = 'ENGINE'"), "never rounded into the column");
+    }
 
     @Test
     void supportedNeedsStrongDirectEvidenceForEveryConfiguration() throws Exception {
-        int id = draft(db, "RELIABILITY", SPORT, HATCH);
-        area(id, "RECURRING_PROBLEMS", "SUPPORTED", "NEGATIVE");
-        evidence(id, "RECURRING_PROBLEMS", SPORT, "DIRECT", "SUPPORTS", "VERIFIED_TECHNICAL", "REPORTED");
-        evidence(id, "RECURRING_PROBLEMS", HATCH, "DIRECT", "SUPPORTS", "ISOLATED", "REPORTED");          // too weak
-        evidence(id, "RECURRING_PROBLEMS", HATCH, "RELATED", "SUPPORTS", "VERIFIED_TECHNICAL", "REPORTED"); // related
-        evidence(id, "RECURRING_PROBLEMS", HATCH, "DIRECT", "SUPPORTS", "SPECULATION", "REPORTED");
-        evidence(id, "RECURRING_PROBLEMS", HATCH, "DIRECT", "SUPPORTS", "DUPLICATE", "REPORTED");
-        evidence(id, "RECURRING_PROBLEMS", HATCH, "DIRECT", "CONTRADICTS", "VERIFIED_TECHNICAL", "REPORTED");
+        int id = draft(db, "AFTERMARKET", SPORT, HATCH);   // the fixture: one isolated report per configuration
+        area(id, "COMMUNITY", "SUPPORTED", "NEGATIVE");
+        evidence(id, "COMMUNITY", SPORT, "DIRECT", "SUPPORTS", "VERIFIED_TECHNICAL", "REPORTED");
+        evidence(id, "COMMUNITY", HATCH, "RELATED", "SUPPORTS", "VERIFIED_TECHNICAL", "REPORTED");   // related
+        evidence(id, "COMMUNITY", HATCH, "DIRECT", "SUPPORTS", "SPECULATION", "REPORTED");
+        evidence(id, "COMMUNITY", HATCH, "DIRECT", "SUPPORTS", "DUPLICATE", "REPORTED");
+        evidence(id, "COMMUNITY", HATCH, "DIRECT", "CONTRADICTS", "VERIFIED_TECHNICAL", "REPORTED");
 
-        submitRefused(id, "RECURRING_PROBLEMS is SUPPORTED but has no verified technical or repeated independent "
-                + "DIRECT supporting evidence for " + HATCH);
+        submitRefused(id, "COMMUNITY is SUPPORTED but has no verified technical or repeated independent DIRECT "
+                + "supporting evidence for " + HATCH);
 
-        evidence(id, "RECURRING_PROBLEMS", HATCH, "DIRECT", "SUPPORTS", "REPEATED_INDEPENDENT", "REPORTED");
+        evidence(id, "COMMUNITY", HATCH, "DIRECT", "SUPPORTS", "REPEATED_INDEPENDENT", "REPORTED");
         submit(db, id);
     }
 
     @Test
     void limitedAlsoAcceptsIsolatedReports() throws Exception {
         int id = draft(db, "AFTERMARKET", SPORT);
-        area(id, "COMMUNITY", "LIMITED", "MIXED");
+        transaction(db, "DELETE FROM finding_evidence WHERE " + evidenceOf(id, "COMMUNITY"));
         submitRefused(id, "COMMUNITY is LIMITED but has no verified technical, repeated independent or isolated DIRECT "
                 + "supporting evidence for " + SPORT);
 
@@ -214,36 +273,57 @@ class AssessmentValidationTest {
     @Test
     void searchesAloneNeverMakeAPositiveConclusion() throws Exception {
         int id = draft(db, "RELIABILITY", SPORT);
-        area(id, "RECURRING_PROBLEMS", "LIMITED", "POSITIVE");
-        evidence(id, "RECURRING_PROBLEMS", SPORT, "DIRECT", "SUPPORTS", "VERIFIED_TECHNICAL", "SEARCHED");
+        area(id, "ENGINE", "LIMITED", "POSITIVE");
+        transaction(db, "UPDATE finding_evidence SET basis = 'SEARCHED' WHERE " + evidenceOf(id, "ENGINE"));
 
-        submitRefused(id, "RECURRING_PROBLEMS concludes POSITIVE for " + SPORT + " from searches only; an absence of "
-                + "reported problems is never positive evidence");
+        submitRefused(id, "ENGINE concludes POSITIVE for " + SPORT + " from searches only; an absence of reported "
+                + "problems is never positive evidence");
 
-        area(id, "RECURRING_PROBLEMS", "LIMITED", "NEGATIVE");   // a search that found problems is evidence of them
+        area(id, "ENGINE", "LIMITED", "NEGATIVE");   // a search that found problems is evidence of them
         submit(db, id);
     }
 
     @Test
-    void directEvidenceIsAboutACoveredConfiguration() throws Exception {
-        int id = draft(db, "RELIABILITY", SPORT);
-        area(id, "RECURRING_PROBLEMS", "INCONCLUSIVE", "INCONCLUSIVE");
-        evidence(id, "RECURRING_PROBLEMS", HATCH, "DIRECT", "SUPPORTS", "ISOLATED", "REPORTED");
+    void anAreaWithNoReportedEvidenceIsFlaggedButNotRefused() throws Exception {
+        int id = draft(db, "RELIABILITY", SPORT, HATCH);
+        assertEquals("0", query(db, "SELECT count(*) FROM assessment_research_flags(" + id + ")"));
+
+        transaction(db, "UPDATE finding_evidence SET basis = 'SEARCHED' WHERE " + evidenceOf(id, "BRAKES"));
+
+        assertEquals("BRAKES: no REPORTED evidence for " + HATCH + " yet: research it further (AI-assisted); until "
+                        + "reported evidence turns up, the area can't be concluded POSITIVE; "
+                        + "BRAKES: no REPORTED evidence for " + SPORT + " yet: research it further (AI-assisted); "
+                        + "until reported evidence turns up, the area can't be concluded POSITIVE",
+                query(db, "SELECT string_agg(area || ': ' || flag, '; ') FROM assessment_research_flags(" + id + ")"));
+        assertEquals(List.of(), records.problems(id), "a flag is not a problem (the conclusion is MIXED)");
+        submit(db, id);
+    }
+
+    @Test
+    void evidenceAboutTheSameEngineAndTransmissionCodesIsDirectForReliability() throws Exception {
+        int id = draft(db, "RELIABILITY", SPORT);   // the hatchback is not covered, but has the same codes
+        area(id, "ENGINE", "SUPPORTED", "NEGATIVE");
+        evidence(id, "ENGINE", HATCH, "DIRECT", "SUPPORTS", "VERIFIED_TECHNICAL", "REPORTED");
+        assertEquals(List.of(), records.problems(id), "the hatchback's evidence supports the sport's engine area");
+
+        execute(db, "UPDATE configurations SET transmission_code = 'OTHER-CVT' WHERE public_id = '" + HATCH + "'");
+        submitRefused(id,
+                "DIRECT evidence is about " + HATCH + ", which this assessment does not cover and whose engine and "
+                        + "transmission codes differ (cover it, or mark the evidence RELATED)",
+                "ENGINE is SUPPORTED but has no verified technical or repeated independent DIRECT supporting "
+                        + "evidence for " + SPORT);
+    }
+
+    @Test
+    void aftermarketDirectEvidenceIsAboutACoveredConfiguration() throws Exception {
+        int id = draft(db, "AFTERMARKET", SPORT);
+        evidence(id, "COMMUNITY", HATCH, "DIRECT", "SUPPORTS", "ISOLATED", "REPORTED");
 
         submitRefused(id, "DIRECT evidence is about " + HATCH + ", which this assessment does not cover (cover it, or "
                 + "mark the evidence RELATED)");
     }
 
-    @Test
-    void everyAreaAndFactorIsRecordedEvenIfNotAssessed() throws Exception {
-        int id = draft(db, "AFTERMARKET", SPORT);
-        transaction(db, "DELETE FROM research_areas WHERE assessment_id = " + id + " AND area = 'TUNING_SUPPORT'",
-                "DELETE FROM confidence_factors WHERE assessment_id = " + id + " AND factor = 'RECENCY'");
-
-        submitRefused(id, "research areas not recorded: TUNING_SUPPORT", "confidence factors not recorded: RECENCY");
-    }
-
-    // --- Overall confidence (owner, PR 3b): kept, assigned by hand, with written reasoning ---
+    // --- Confidence, band and the cap (rubric version 1) ---
 
     @Test
     void theConfidenceLabelNeedsItsReasoning() throws Exception {
@@ -256,17 +336,46 @@ class AssessmentValidationTest {
     }
 
     @Test
+    void aScoreOf90OrMoreNeedsTheHighConfidenceLabel() throws Exception {
+        int id = draft(db, "RELIABILITY", 92, SPORT);   // the fixture: HIGH, band 90
+        edit(id, "confidence = 'MEDIUM', band = 75");
+        submitRefused(id, "the score is 92; a score of 90 or more needs the HIGH confidence label (confidence is "
+                + "MEDIUM)");
+
+        edit(id, "band = 90");
+        submitRefused(id, "the 90-100 band needs the HIGH confidence label (confidence is MEDIUM)",
+                "the score is 92; a score of 90 or more needs the HIGH confidence label (confidence is MEDIUM)");
+
+        edit(id, "confidence = 'HIGH'");
+        submit(db, id);
+    }
+
+    @Test
+    void theCapAppliesToTheOwnersFinalScoreToo() throws Exception {
+        int id = draft(db, "RELIABILITY", 85, SPORT);   // MEDIUM, band 75
+        submit(db, id);
+
+        SQLException e = assertThrows(SQLException.class, () -> transaction(db, OWNER, "SELECT approve_assessment("
+                + id + ", '{\"ENGINE\": 95, \"TRANSMISSION\": 95, \"COOLING_SYSTEM\": 95, "
+                + "\"ELECTRICAL_ARCHITECTURE\": 95, \"CHASSIS_AND_SUSPENSION\": 95, \"BRAKES\": 95, "
+                + "\"MAINTENANCE_DEMANDS\": 95}')"));
+        assertTrue(e.getMessage().contains("can't be APPROVED: the score is 95; a score of 90 or more needs the HIGH "
+                + "confidence label (confidence is MEDIUM)"), e.getMessage());
+        assertEquals("PROPOSED", query(db, "SELECT status FROM assessments WHERE id = " + id));
+    }
+
+    @Test
     void anOwnerWhoChangesTheConfidenceOnApprovalWritesWhy() throws Exception {
         int id = draft(db, "RELIABILITY", SPORT);
         submit(db, id);
 
         SQLException e = assertThrows(SQLException.class, () -> transaction(db, OWNER,
-                "UPDATE assessments SET status = 'APPROVED', final_score = 75, confidence = 'LOW' WHERE id = " + id));
+                "SELECT approve_assessment(" + id + ", '{}', 'LOW')"));
         assertTrue(e.getMessage().contains("changing the confidence from MEDIUM to LOW needs a written reason"),
                 e.getMessage());
 
         transaction(db, "SELECT assessment_act_as('OWNER', 'test owner', 'test: one source is a duplicate')",
-                "UPDATE assessments SET status = 'APPROVED', final_score = 75, confidence = 'LOW' WHERE id = " + id);
+                "SELECT approve_assessment(" + id + ", '{}', 'LOW')");
         assertEquals("LOW test: one source is a duplicate", query(db, "SELECT a.confidence || ' ' || e.note "
                 + "FROM assessments a JOIN assessment_events e ON e.assessment_id = a.id AND e.to_status = 'APPROVED' "
                 + "WHERE a.id = " + id));

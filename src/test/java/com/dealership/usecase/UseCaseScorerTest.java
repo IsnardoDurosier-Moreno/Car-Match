@@ -32,8 +32,8 @@ class UseCaseScorerTest {
      */
     private static final Car SEDAN = new Car("t1", "Make", "Model", "Base", 2024, BodyStyle.SEDAN,
             BigDecimal.valueOf(30000), BigDecimal.valueOf(20000),
-            300, 30, 40, 80, Drivetrain.RWD, 6, Transmission.MANUAL,
-            70, false, 5000, 5);
+            300, 30, 40, BigDecimal.valueOf(80), Drivetrain.RWD, 6, Transmission.MANUAL,
+            BigDecimal.valueOf(70), false, 5000, 5);
 
     /**
      * Values past the bounds, to check clamping and the "match" branches: a coupe from a discontinued make,
@@ -41,14 +41,14 @@ class UseCaseScorerTest {
      */
     private static final Car COUPE = new Car("t2", "Make", "Model", "Base", 2024, BodyStyle.COUPE,
             BigDecimal.valueOf(90000), BigDecimal.valueOf(60000),
-            700, 15, 15, 70, Drivetrain.AWD, 8, Transmission.DCT,
-            90, true, 500, 2);
+            700, 15, 15, BigDecimal.valueOf(70), Drivetrain.AWD, 8, Transmission.DCT,
+            BigDecimal.valueOf(90), true, 500, 2);
 
     /** A truck past the towing bounds: 4WD, 15,000 lbs cargo, 3 seats. */
     private static final Car TRUCK = new Car("t3", "Make", "Model", "Base", 2024, BodyStyle.TRUCK,
             BigDecimal.valueOf(50000), BigDecimal.valueOf(2000),
-            400, 18, 24, 80, Drivetrain.FOUR_WD, 8, Transmission.AUTOMATIC,
-            75, false, 15000, 3);
+            400, 18, 24, BigDecimal.valueOf(80), Drivetrain.FOUR_WD, 8, Transmission.AUTOMATIC,
+            BigDecimal.valueOf(75), false, 15000, 3);
 
     private double score(Car car, VehicleUseCase useCase) {
         return scorer.score(car, useCase);

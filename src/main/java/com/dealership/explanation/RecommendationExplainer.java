@@ -192,8 +192,8 @@ public class RecommendationExplainer {
             case PERFORMANCE -> describePerformance(car, prefs, strength);
             case DRIVETRAIN_TRANSMISSION -> describeDrivetrainTransmission(car, prefs);
             case USE_CASE -> (strength ? "Strong" : "Weak") + " fit for " + name(prefs.getPrimaryUseCase());
-            case RELIABILITY -> "Reliability " + car.getReliabilityScore() + "/100";
-            case AFTERMARKET -> "Aftermarket support " + car.getAftermarketSupport() + "/100";
+            case RELIABILITY -> "Reliability " + ScoreText.of(car.getReliabilityScore()) + "/100";
+            case AFTERMARKET -> "Aftermarket support " + ScoreText.of(car.getAftermarketSupport()) + "/100";
         };
     }
 

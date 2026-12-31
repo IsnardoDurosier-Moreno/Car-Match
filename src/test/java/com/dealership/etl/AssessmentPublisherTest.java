@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
+import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.util.List;
 
@@ -13,7 +14,7 @@ import static com.dealership.etl.AssessmentFixtures.RESEARCHER;
 import static com.dealership.etl.AssessmentFixtures.approve;
 import static com.dealership.etl.AssessmentFixtures.approved;
 import static com.dealership.etl.AssessmentFixtures.draft;
-import static com.dealership.etl.AssessmentFixtures.giveTestEngine;
+import static com.dealership.etl.AssessmentFixtures.givePowertrainCodes;
 import static com.dealership.etl.AssessmentFixtures.submit;
 import static com.dealership.etl.AssessmentFixtures.transaction;
 import static com.dealership.etl.EtlTestData.CIVIC;
@@ -43,7 +44,7 @@ class AssessmentPublisherTest {
     void setUp() throws Exception {
         db = EtlTestData.freshDatabase();
         new CatalogueLoader(db).load(cars(CIVIC, CIVIC_HATCH));
-        giveTestEngine(db);
+        givePowertrainCodes(db);
         publisher = new AssessmentPublisher(db);
     }
 
@@ -70,8 +71,21 @@ class AssessmentPublisherTest {
 
         AssessmentPublisher.Published p = publisher.publish(id, OWNER_NAME);
 
-        assertEquals(new AssessmentPublisher.Published(id, "RELIABILITY", 82, 2, List.of()), p);
+        assertEquals(new AssessmentPublisher.Published(id, "RELIABILITY", BigDecimal.valueOf(82), 2, List.of()), p);
         assertEquals(HATCH + "=82#" + id + "/null#-; " + SPORT + "=82#" + id + "/null#-", scores());
+        assertEquals(List.of(), publisher.checkPublishedScores());
+    }
+
+    @Test
+    void aCalculatedScoreIsPublishedWithItsDecimals() throws Exception {
+        int id = draft(db, "RELIABILITY", 90, SPORT);   // the owner's example: one area at 25, six at 90
+        transaction(db, "UPDATE research_areas SET proposed_score = 25 WHERE assessment_id = " + id
+                + " AND area = 'ENGINE'", "UPDATE assessments SET confidence = 'MEDIUM', band = 60 WHERE id = " + id);
+        submit(db, id);
+        approve(db, id);
+
+        assertEquals(new BigDecimal("65.625"), publisher.publish(id, OWNER_NAME).finalScore());
+        assertEquals(HATCH + "=null#-/null#-; " + SPORT + "=65.625#" + id + "/null#-", scores());
         assertEquals(List.of(), publisher.checkPublishedScores());
     }
 
@@ -108,10 +122,10 @@ class AssessmentPublisherTest {
 
     @Test
     void aReplacementSupersedesTheOriginalWhoseRecordStaysAccessible() throws Exception {
-        int original = draft(db, "AFTERMARKET", SPORT);
+        int original = draft(db, "AFTERMARKET", 60, SPORT);
         transaction(db, "UPDATE research_areas SET summary = 'original research' WHERE assessment_id = " + original);
         submit(db, original);
-        approve(db, original, 60);
+        approve(db, original);
         publisher.publish(original, OWNER_NAME);
         String originalEvents = query(db, "SELECT count(*) FROM assessment_events WHERE assessment_id = " + original);
         int replacement = approved(db, "AFTERMARKET", 72, SPORT, HATCH);
