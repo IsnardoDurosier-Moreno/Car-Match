@@ -130,7 +130,7 @@ class CatalogueLoaderTest {
     @Test
     void reloadingNeverOverwritesPublishedScores() throws Exception {
         loader.load(cars(CIVIC));
-        AssessmentFixtures.giveTestEngine(db);
+        AssessmentFixtures.givePowertrainCodes(db);
         AssessmentPublisher publisher = new AssessmentPublisher(db);
         int reliability = AssessmentFixtures.approved(db, "RELIABILITY", 88, "t-civic-sport-2024");
         int aftermarket = AssessmentFixtures.approved(db, "AFTERMARKET", 70, "t-civic-sport-2024");

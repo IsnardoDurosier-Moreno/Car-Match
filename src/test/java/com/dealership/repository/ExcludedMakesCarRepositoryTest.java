@@ -22,8 +22,8 @@ class ExcludedMakesCarRepositoryTest {
     private static Car car(String id, String make) {
         return new Car(id, make, "Test", "Base", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(30000), BigDecimal.valueOf(25000),
-                200, 30, 35, 80, Drivetrain.FWD, 4, Transmission.AUTOMATIC,
-                50, false, 500, 5);
+                200, 30, 35, BigDecimal.valueOf(80), Drivetrain.FWD, 4, Transmission.AUTOMATIC,
+                BigDecimal.valueOf(50), false, 500, 5);
     }
 
     private final CarRepository source = new InMemoryCarRepository(List.of(

@@ -32,13 +32,13 @@ class RecommendationScorerTest {
     void dailyDriverScoresReliableEconomicalCarHigher() {
         Car civic = new Car("c1", "Honda", "Civic", "Base", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
-                158, 32, 42, 88, Drivetrain.FWD, 4, Transmission.CVT,
-                72, false, 500, 5);
+                158, 32, 42, BigDecimal.valueOf(88), Drivetrain.FWD, 4, Transmission.CVT,
+                BigDecimal.valueOf(72), false, 500, 5);
 
         Car mustang = new Car("c2", "Ford", "Mustang GT", "Base", 2024, BodyStyle.COUPE,
                 BigDecimal.valueOf(45000), BigDecimal.valueOf(40000),
-                480, 15, 24, 72, Drivetrain.RWD, 8, Transmission.MANUAL,
-                95, false, 300, 4);
+                480, 15, 24, BigDecimal.valueOf(72), Drivetrain.RWD, 8, Transmission.MANUAL,
+                BigDecimal.valueOf(95), false, 300, 4);
 
         UserPreferences prefs = UserPreferences.builder()
                 .preferredBudgetMin(BigDecimal.valueOf(20000))
@@ -57,13 +57,13 @@ class RecommendationScorerTest {
     void trackUseCaseScoresPerformanceCarHigher() {
         Car miata = new Car("m1", "Mazda", "MX-5 Miata", "Base", 2024, BodyStyle.CONVERTIBLE,
                 BigDecimal.valueOf(29000), BigDecimal.valueOf(26000),
-                181, 26, 34, 78, Drivetrain.RWD, 4, Transmission.MANUAL,
-                80, false, 150, 2);
+                181, 26, 34, BigDecimal.valueOf(78), Drivetrain.RWD, 4, Transmission.MANUAL,
+                BigDecimal.valueOf(80), false, 150, 2);
 
         Car odyssey = new Car("o1", "Honda", "Odyssey", "Base", 2024, BodyStyle.MINIVAN,
                 BigDecimal.valueOf(38000), BigDecimal.valueOf(34000),
-                280, 19, 28, 86, Drivetrain.FWD, 6, Transmission.AUTOMATIC,
-                50, false, 3500, 8);
+                280, 19, 28, BigDecimal.valueOf(86), Drivetrain.FWD, 6, Transmission.AUTOMATIC,
+                BigDecimal.valueOf(50), false, 3500, 8);
 
         UserPreferences prefs = UserPreferences.builder()
                 .preferredBudgetMin(BigDecimal.valueOf(20000))
@@ -81,8 +81,8 @@ class RecommendationScorerTest {
     private Car civic(Drivetrain drivetrain, int usedPrice) {
         return new Car("c-" + drivetrain + "-" + usedPrice, "Honda", "Civic", "Base", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(usedPrice),
-                158, 32, 42, 88, drivetrain, 4, Transmission.CVT,
-                72, false, 500, 5);
+                158, 32, 42, BigDecimal.valueOf(88), drivetrain, 4, Transmission.CVT,
+                BigDecimal.valueOf(72), false, 500, 5);
     }
 
     @Test
@@ -127,8 +127,8 @@ class RecommendationScorerTest {
     private Car civicWith(int mpg, int horsepower) {
         return new Car("c-" + mpg + "-" + horsepower, "Honda", "Civic", "Base", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
-                horsepower, mpg, mpg, 88, Drivetrain.FWD, 4, Transmission.CVT,
-                72, false, 500, 5);
+                horsepower, mpg, mpg, BigDecimal.valueOf(88), Drivetrain.FWD, 4, Transmission.CVT,
+                BigDecimal.valueOf(72), false, 500, 5);
     }
 
     @Test
@@ -270,8 +270,24 @@ class RecommendationScorerTest {
     private Car civicWithReliability(int reliability) {
         return new Car("c-rel-" + reliability, "Honda", "Civic", "Base", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
-                158, 32, 42, reliability, Drivetrain.FWD, 4, Transmission.CVT,
-                72, false, 500, 5);
+                158, 32, 42, BigDecimal.valueOf(reliability), Drivetrain.FWD, 4, Transmission.CVT,
+                BigDecimal.valueOf(72), false, 500, 5);
+    }
+
+    @Test
+    void aCalculatedReliabilityScoreCountsWithItsDecimals() {
+        // Rubric version 1 publishes unrounded scores (65.625 for the owner's example): ranking uses them as they are.
+        Car calculated = new Car("c-rel-calc", "Honda", "Civic", "Base", 2024, BodyStyle.SEDAN,
+                BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
+                158, 32, 42, new BigDecimal("65.625"), Drivetrain.FWD, 4, Transmission.CVT,
+                BigDecimal.valueOf(72), false, 500, 5);
+        UserPreferences prefs = UserPreferences.builder().budgetMax(BigDecimal.valueOf(30000))
+                .primaryUseCase(VehicleUseCase.DAILY_DRIVING).build();
+
+        double reliability = scorer.scoreWithBreakdown(calculated, prefs).criteria().stream()
+                .filter(c -> c.criterion() == Criterion.RELIABILITY).findFirst().orElseThrow().subScore();
+
+        assertEquals(65.625, reliability, 1e-12);
     }
 
     @Test

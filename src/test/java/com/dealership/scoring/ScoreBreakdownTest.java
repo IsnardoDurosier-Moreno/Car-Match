@@ -33,8 +33,8 @@ class ScoreBreakdownTest {
     private Car civic() {
         return new Car("c-breakdown", "Honda", "Civic", "Base", 2024, BodyStyle.SEDAN,
                 BigDecimal.valueOf(24500), BigDecimal.valueOf(22000),
-                158, 37, 37, 88, Drivetrain.FWD, 4, Transmission.CVT,
-                72, false, 500, 5);
+                158, 37, 37, BigDecimal.valueOf(88), Drivetrain.FWD, 4, Transmission.CVT,
+                BigDecimal.valueOf(72), false, 500, 5);
     }
 
     private UserPreferences.Builder dailyDriver() {

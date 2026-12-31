@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.nio.file.Files;
@@ -18,7 +19,7 @@ import java.util.List;
 import java.util.Set;
 
 import static com.dealership.etl.AssessmentFixtures.approved;
-import static com.dealership.etl.AssessmentFixtures.giveTestEngine;
+import static com.dealership.etl.AssessmentFixtures.givePowertrainCodes;
 import static com.dealership.etl.EtlTestData.CIVIC;
 import static com.dealership.etl.EtlTestData.CIVIC_HATCH;
 import static com.dealership.etl.EtlTestData.cars;
@@ -110,12 +111,12 @@ class ApplicationRoleWritersTest {
     void assessmentPublisherPublishesChecksAndWithdraws() throws Exception {
         DataSource db = asApplication();
         new CatalogueLoader(db).load(cars(CIVIC, CIVIC_HATCH));
-        giveTestEngine(owner);
+        givePowertrainCodes(owner);
         int id = approved(owner, "RELIABILITY", 82, SPORT, HATCH);   // written by the OWNER on an owner login
         AssessmentPublisher publisher = new AssessmentPublisher(db);
 
         assertEquals(List.of(), publisher.problems(id));
-        assertEquals(new AssessmentPublisher.Published(id, "RELIABILITY", 82, 2, List.of()),
+        assertEquals(new AssessmentPublisher.Published(id, "RELIABILITY", BigDecimal.valueOf(82), 2, List.of()),
                 publisher.publish(id, "test owner"));
         assertEquals(List.of(), publisher.checkPublishedScores());
         assertEquals("82 82", query(owner, "SELECT string_agg(reliability_score::text, ' ') FROM car_specs "

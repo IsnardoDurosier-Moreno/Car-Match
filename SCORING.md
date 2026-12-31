@@ -179,8 +179,9 @@ If the car has no approved score (NULL), RELIABILITY is **not assessed**: it kee
 adds no demonstrated points, and could add up to 100 × weight (section 6.1).
 
 How the reliability and aftermarket scores themselves are reached (area scores, harmonic mean, capped average) is
-CURATION.md's rubric version 1 (2026-12-30). Under it the scores have decimals; until V6 (Stage 5, item 16) the
-catalogue stores whole numbers, and the formulas here are unchanged either way.
+CURATION.md's rubric version 1 (2026-12-30). Under it the scores have decimals, and since V6 the catalogue stores them
+unrounded (`NUMERIC`); the formulas here use them as they are and are otherwise unchanged. Explanation text shows a
+whole score as it is and any other to one decimal place.
 
 ### 4.7 AFTERMARKET: `scoreAftermarket`
 The car's `aftermarketSupport` (1–100). If the primary use case is PROJECT, RACE, or SHOW_CAR it is multiplied by

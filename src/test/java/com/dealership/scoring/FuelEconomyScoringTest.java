@@ -34,7 +34,8 @@ class FuelEconomyScoringTest {
 
     private static Car car(Integer mpg, Powertrain powertrain, Integer official, FuelEconomyProvenance provenance) {
         return new Car("t1", "Make", "Model", "Base", 2022, BodyStyle.SEDAN, BigDecimal.valueOf(30000),
-                BigDecimal.valueOf(25000), 200, mpg, mpg, 80, Drivetrain.FWD, 4, Transmission.CVT, 50, false, 400, 5,
+                BigDecimal.valueOf(25000), 200, mpg, mpg, BigDecimal.valueOf(80),
+                Drivetrain.FWD, 4, Transmission.CVT, BigDecimal.valueOf(50), false, 400, 5,
                 powertrain, official, provenance);
     }
 

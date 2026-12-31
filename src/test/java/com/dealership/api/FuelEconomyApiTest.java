@@ -50,7 +50,8 @@ class FuelEconomyApiTest {
     private static Car car(String id, String make, Integer city, Integer highway, Powertrain powertrain,
                            Integer official, FuelEconomyProvenance provenance) {
         return new Car(id, make, "Model " + id, "Base", 2022, BodyStyle.SEDAN, BigDecimal.valueOf(25000),
-                BigDecimal.valueOf(20000), 200, city, highway, 80, Drivetrain.FWD, 4, Transmission.CVT, 50, false,
+                BigDecimal.valueOf(20000), 200, city, highway, BigDecimal.valueOf(80),
+                Drivetrain.FWD, 4, Transmission.CVT, BigDecimal.valueOf(50), false,
                 400, 5, powertrain, official, provenance);
     }
 

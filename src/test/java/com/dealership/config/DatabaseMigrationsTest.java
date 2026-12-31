@@ -64,7 +64,7 @@ class DatabaseMigrationsTest {
 
         IllegalStateException e = assertThrows(IllegalStateException.class, migrations::requireUpToDate);
         assertTrue(e.getMessage().contains("it is empty; run DatabaseMain migrate"), e.getMessage());
-        assertEquals(5, migrations.migrate(), "V1 to V5");
+        assertEquals(6, migrations.migrate(), "V1 to V6");
         migrations.requireUpToDate();
     }
 

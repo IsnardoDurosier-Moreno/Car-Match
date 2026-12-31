@@ -6,6 +6,7 @@ import com.dealership.model.Drivetrain;
 import com.dealership.model.Transmission;
 import com.dealership.preference.VehicleUseCase;
 
+import java.math.BigDecimal;
 import java.util.EnumSet;
 import java.util.Set;
 
@@ -144,14 +145,14 @@ public class UseCaseScorer {
      * equally either way. If it is missing, the demonstrated score counts only the known components (the missing one
      * adds no demonstrated points) and the potential score counts the missing one at 100.
      */
-    private Bounds averageWithUnassessed(Integer reviewed, double... known) {
+    private Bounds averageWithUnassessed(BigDecimal reviewed, double... known) {
         int parts = known.length + 1;
         double knownSum = 0;
         for (double value : known) {
             knownSum += value;
         }
         if (reviewed != null) {
-            return exact((knownSum + reviewed) / parts);
+            return exact((knownSum + reviewed.doubleValue()) / parts);
         }
         return new Bounds(knownSum / parts, (knownSum + 100) / parts);
     }

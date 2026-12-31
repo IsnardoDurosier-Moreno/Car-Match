@@ -221,9 +221,10 @@ it into a `Car` (see the JDBC walkthrough below). Practice queries on this schem
 | Table | One row is | Notes |
 |---|---|---|
 | `nhtsa_counts` | one count of recalls or complaints for a make, NHTSA model name, and year | written only from an HTTP 200 response; a failed request leaves the old row (or none) |
-| `assessments` | one human-reviewed reliability or aftermarket assessment (V3) | year range and scope per facet (engine, transmission, drivetrain: SPECIFIED with a value, ANY with a justification, UNKNOWN); status, proposed and final score, revision |
+| `assessments` | one human-reviewed reliability or aftermarket assessment (V3) | years (V6: one model year for reliability; one generation, with `generation_note`, for aftermarket) and scope per facet (engine, transmission, drivetrain: SPECIFIED with a value, ANY with a justification, UNKNOWN); status; proposed and final score (V6: calculated, `NUMERIC`); `band`; rubric version `'1'`; revision |
 | `assessment_configurations` | one configuration an assessment covers | many-to-many, listed explicitly (was `assessment_trims` before V2); PR 3b checks it against the scope |
-| `research_areas` | one researched area of one assessment | area must belong to the dimension (4 reliability, 8 aftermarket); status SUPPORTED / LIMITED / NOT_ASSESSED / INCONCLUSIVE; a conclusion exactly when assessed |
+| `research_areas` | one researched area of one assessment | area must belong to the dimension (V6: 7 reliability areas, 8 aftermarket categories); status SUPPORTED / LIMITED / NOT_ASSESSED / INCONCLUSIVE; a conclusion exactly when assessed; proposed and final area score (whole numbers 1-100), optional one-line `shopper_note` |
+| `assessment_notes` | one "worth knowing" note of a reliability assessment (V6) | topic BODY / RUST / PAINT, one line; not scored |
 | `findings` | one finding in an area | our own words, never copied text |
 | `sources` | one source (link, title, kind, date accessed) | shared between assessments; frozen once submitted research uses it |
 | `finding_evidence` | one finding + source + configuration | DIRECT / RELATED, SUPPORTS / CONTRADICTS, evidence kind, basis REPORTED / SEARCHED |
@@ -238,7 +239,8 @@ it into a `Car` (see the JDBC walkthrough below). Practice queries on this schem
 | `fuel_economy_events` | one mapping, suspension, claim or selection event | append-only, written only by triggers; the application role can only read it |
 
 `configurations` holds `nhtsa_recalls_model`, `nhtsa_complaints_model`, `curation_sources`, `curated_as_of` (on
-`trims` before V2); `car_specs` gained `towing_capacity_lbs`, and its two scores became nullable (`CHECK 1-100`).
+`trims` before V2); `car_specs` gained `towing_capacity_lbs`, and its two scores became nullable (`CHECK 1-100`;
+`NUMERIC` since V6, so a calculated score keeps its decimals).
 Since V4, `car_specs` also keeps `reliability_assessment_id` and `aftermarket_assessment_id`: the APPROVED assessment
 each published score came from. Since V5, `mpg_city` and `mpg_highway` are nullable (both or neither; NULL = not
 assessed), `fuel_economy_mapping_id` names the approved mapping they were copied from, and `configurations` holds the
@@ -271,7 +273,8 @@ The rules for human-reviewed records live in PostgreSQL itself (triggers and fun
 `V4__assessment_publishing.sql` adds the rules of CURATION.md that need the whole record, and publishing as SQL
 functions; Java (`AssessmentPublisher`, `PublishAssessmentMain`) only names the owner and calls them.
 
-- **Validation.** `assessment_problems(id)` returns every problem at once: no coverage; an UNKNOWN facet; reliability
+- **Validation** (as V4 wrote it; V6 replaces the scope and area rules, see "Rubric version 1" below).
+  `assessment_problems(id)` returns every problem at once: no coverage; an UNKNOWN facet; reliability
   without a SPECIFIED engine and transmission; a transmission type without a code and without a justification (or
   several variants without one); a covered configuration outside the scope (a NULL engine or code never matches);
   missing research areas or confidence factors; no confidence label; DIRECT evidence about an uncovered
@@ -290,6 +293,42 @@ functions; Java (`AssessmentPublisher`, `PublishAssessmentMain`) only names the 
   finds anything.
 - **Overall confidence** stays a hand-assigned LOW / MEDIUM / HIGH with written reasoning (a CHECK); changing it on
   approval needs a note.
+
+### Rubric version 1 (V6)
+
+`V6__rubric_version_1.sql` makes the database enforce the owner's rubric version 1 (CURATION.md, "Rubrics, version
+1"). It rewrites `assessment_problems`, the update and content triggers, `revise_assessment` and
+`publish_assessment`; the V3 and V4 files stay as they were applied.
+
+- **Scope.** Reliability covers one model year (`year_from = year_to`), with engine, transmission and drivetrain all
+  SPECIFIED and the transmission code given (an `engines` row always has its code). Aftermarket covers one
+  generation, justified in `generation_note`. The rubric version is `'1'`.
+- **Areas and scores.** Reliability has seven areas (ENGINE, TRANSMISSION, COOLING_SYSTEM, ELECTRICAL_ARCHITECTURE,
+  CHASSIS_AND_SUSPENSION, BRAKES, MAINTENANCE_DEMANDS); aftermarket keeps its eight categories. Before submission
+  every area is SUPPORTED or LIMITED, with a conclusion other than INCONCLUSIVE and a proposed score (a whole number
+  1-100: `NUMERIC` with a whole-number CHECK, because an `INTEGER` column would silently round a typed 70.5).
+- **Calculated, never typed.** `assessment_rubric_score(id, decided)` gives the score from the proposed or final
+  area scores: reliability, the harmonic mean, computed as `n*P / sum(P/a)` (P the product of the scores, so the one
+  division is the only inexact step); aftermarket, `least(average, replacement parts + 25)`. `trim_scale` drops
+  trailing zeros (82, not 82.00000000000000000000); nothing is rounded. The update trigger sets the proposed score at
+  submission and the final score at approval, and refuses either one typed by hand.
+- **Approving** is `approve_assessment(id, area_scores, confidence, band)` (OWNER): each area's final score is the
+  owner's (a JSON object such as `'{"ENGINE": 60}'`) or else its proposed score; then the status changes and the final
+  score is calculated, all in one call. It marks the transaction (`carmatch.approving`), and only then do the
+  triggers accept the status change and the final area scores. A plain `UPDATE ... SET status = 'APPROVED'` is
+  refused, and a returned or rejected assessment can never hold final area scores.
+- **Band and cap.** The reviewer records the band the score falls into (`band`: its lowest score); the owner may
+  change it on approval. A score of 90 or more, or the 90-100 band, needs the HIGH label: submission and approval are
+  refused otherwise.
+- **Evidence.** For reliability, evidence about any configuration with the same engine and transmission codes counts
+  as DIRECT for every covered configuration (`assessment_evidence_applies`). The V4 rule stays: POSITIVE needs
+  REPORTED evidence. `assessment_research_flags(id)` lists, without failing, the areas with no REPORTED evidence for a
+  covered configuration, for the reviewer to research further.
+- **Shopper notes.** One line per flagged area (`shopper_note`) and per body, rust or paint concern
+  (`assessment_notes`); frozen with the rest of the record and copied by `revise_assessment`.
+- **Java.** `Car`, the repository and the API carry the two scores as `BigDecimal`; ranking uses them unrounded.
+  Explanation text shows a whole score as it is and any other to one decimal place (`ScoreText`).
+- **Not enforced:** repair-cost tiers are reviewer guidance only (owner, 2026-12-31).
 
 ### Fuel-economy provenance (V5)
 
@@ -390,7 +429,7 @@ NHTSA API ──NhtsaClient──► Ok(count) ──NhtsaImporter──► nhts
                       └──► Failed(reason): nothing stored ───────────────────────────────────────┘
               (successful raw responses saved under data/raw/nhtsa, git-ignored)
 
-sql/record_assessment.sql ──► DRAFT ─submit─► PROPOSED ──sql/decide_assessment.sql──► APPROVED ──PublishAssessmentMain publish──► car_specs scores + assessment ids
+sql/record_assessment.sql ──► DRAFT ─submit─► PROPOSED ──sql/decide_assessment.sql (approve_assessment)──► APPROVED ──PublishAssessmentMain publish──► car_specs scores + assessment ids
 ```
 
 - **Extract:** `NhtsaClient` accepts only HTTP 200 with a readable results list whose stated count matches the
@@ -485,6 +524,10 @@ This was planned for Stage 7 and was brought forward to Stage 5 by the owner's d
   with the 44 fixtures and compares every pre-V5 column, and checks that a failure part way through leaves the
   database at V4. The Tesla fixture's correction (132 was MPGe) reaches an existing demo database only when it is
   rebuilt with `recreate-demo`.
+- **V6, rubric version 1, keeps every existing value.** It refuses to run (changing nothing) if any assessment
+  exists, because records under the old draft rubric can't be converted without inventing area scores (none existed
+  when it was written). The two `car_specs` scores become `NUMERIC`: `RubricVersion1UpgradeTest` migrates a V5 demo
+  with the 44 fixtures and checks every score is unchanged (88 stays 88), and that an old assessment stops V6.
 
 **Backup and recovery.** Flyway Community has no undo migration. Before migrating a database that holds anything:
 

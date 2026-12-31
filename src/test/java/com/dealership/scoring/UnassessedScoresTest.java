@@ -41,8 +41,12 @@ class UnassessedScoresTest {
     private static Car car(String id, int usedValue, int mpg, Integer reliability, Integer aftermarket) {
         return new Car(id, "Make", "Model " + id, "Base", 2022, BodyStyle.COUPE,
                 BigDecimal.valueOf(60000), BigDecimal.valueOf(usedValue),
-                250, mpg, mpg, reliability, Drivetrain.RWD, 4, Transmission.MANUAL,
-                aftermarket, false, 400, 4);
+                250, mpg, mpg, score(reliability), Drivetrain.RWD, 4, Transmission.MANUAL,
+                score(aftermarket), false, 400, 4);
+    }
+
+    private static BigDecimal score(Integer value) {
+        return value == null ? null : BigDecimal.valueOf(value);
     }
 
     /**

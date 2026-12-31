@@ -80,7 +80,7 @@ public class RecommendationScorer {
             case USE_CASE -> scoreUseCase(car, prefs, weight);
             case RELIABILITY -> car.getReliabilityScore() == null
                     ? CriterionScore.notAssessed(criterion, weight)
-                    : new CriterionScore(criterion, car.getReliabilityScore(), weight);
+                    : new CriterionScore(criterion, car.getReliabilityScore().doubleValue(), weight);
             case AFTERMARKET -> car.getAftermarketSupport() == null
                     ? CriterionScore.notAssessed(criterion, weight)
                     : new CriterionScore(criterion, scoreAftermarket(car, prefs), weight);
@@ -199,7 +199,7 @@ public class RecommendationScorer {
     }
 
     private double scoreAftermarket(Car car, UserPreferences prefs) {
-        double base = car.getAftermarketSupport();
+        double base = car.getAftermarketSupport().doubleValue();
         VehicleUseCase primary = prefs.getPrimaryUseCase();
         if (primary == VehicleUseCase.PROJECT || primary == VehicleUseCase.RACE
                 || primary == VehicleUseCase.SHOW_CAR) {
