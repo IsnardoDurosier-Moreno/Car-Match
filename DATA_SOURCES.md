@@ -138,6 +138,21 @@ others; `/model/civic sedan` returned variant `19596`, "2024 Honda CIVIC SEDAN 4
 "no match for this name", not "not rated", until the name has been checked against NHTSA's list. Ratings exist only for
 configurations NHTSA tested.
 
+## Owner-report sites (research leads, read by hand)
+
+**carcomplaints.com** (Autobeef LLC). Useful for spotting areas of concern for a model year, such as a known paint or
+corrosion problem. Terms read on 2026-12-30 (`/termsofuse.shtml`, no date shown; footer "Copyright 2000-2021"):
+- All content is the property of Autobeef and protected by copyright. The terms give no permission to reuse the site's
+  complaint text, data or graphs; only the RSS feeds have an allowance (non-commercial, with attribution, unaltered).
+  Framing is prohibited. The terms say nothing about automated access.
+- The data comes only from the site's own visitors. The disclaimer says the accounts can't be checked or verified, and
+  it doesn't mention NHTSA.
+
+Use: a reviewer reads it by hand as a lead and records findings in our own words with a link. Nothing is scraped,
+copied or republished, and its RSS feeds are not used. A problem found there counts as owner reports (isolated, or
+repeated independent when numerous; CURATION.md, "Weighing evidence") and is checked against other sources such as
+NHTSA complaints, recalls and technical service bulletins.
+
 ## Commercial sources (not used)
 
 | Kind | Examples | Why not |
@@ -166,3 +181,4 @@ data is verified). A car without a mapping is reported as missing, never matched
 - KBB licensing: https://www.carwhere.com/guides/kbb-api
 - VinAudit Market Values API: https://data.vinaudit.com/docs/api/market/values
 - J.D. Power used-vehicle web service: https://jdpowervalues.com/node/136
+- carcomplaints.com terms of use and disclaimer (read 2026-12-30): https://www.carcomplaints.com/termsofuse.shtml
