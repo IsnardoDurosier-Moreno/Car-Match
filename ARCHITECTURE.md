@@ -727,9 +727,17 @@ public class RecommendationController {
 - The response classes are read-only (final fields and getters). Jackson writes a getter `getMatchPercentage()` as
   `"matchPercentage"`. A `null` is written as `null` (missing MPG or an unassessed score is never 0); `ApiError` uses
   `@JsonInclude(NON_EMPTY)` to leave out empty `violations`.
-- Known gaps: the response has only `rank`, `matchPercentage` (the demonstrated match) and `car`, not the potential
-  match, coverage or breakdown the engine computes (item 5); and it shows the reliability and aftermarket numbers,
-  which shoppers must never see (item 6, owner decision 2026-12-30: band descriptions and notes instead).
+- **What the API chooses not to show** (item 6): `Car` keeps the reliability and aftermarket scores, because the
+  scorer ranks with them, but `CarDto` has no field for either. It has `reliability` and `aftermarket` instead, built
+  from `Car.getReliabilityForShoppers()` and `getAftermarketForShoppers()`: a `ShopperAssessment` with the band's
+  description (`ReliabilityBand`, `AftermarketBand`, the CURATION.md tables word for word, checked by
+  `ShopperAssessmentTest`) and the shopper notes. `JdbcCarRepository` reads them from the published assessment that
+  `car_specs` points to (`assessments.band`, `research_areas.shopper_note`, `assessment_notes`). A car without a
+  published assessment, such as every demo fixture, gets `null`: leaving a field out of the DTO is the only way to be
+  sure no client sees it. `ShopperAssessmentApiTest` checks that no score appears anywhere in either endpoint's JSON.
+- Known gap: the response has only `rank`, `matchPercentage` (the demonstrated match) and `car`, not the potential
+  match, coverage or breakdown the engine computes (item 5). The breakdown must leave out the reliability and
+  aftermarket points, which would reveal the hidden numbers.
 
 ### Errors
 

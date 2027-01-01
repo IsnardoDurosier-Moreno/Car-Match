@@ -38,6 +38,10 @@ public class Car {
     private final Powertrain powertrain;
     private final Integer mpgCombinedOfficial;          // EPA's own combined figure, GASOLINE/CONVENTIONAL_HYBRID only
     private final FuelEconomyProvenance fuelEconomyProvenance;
+    // From the published assessments: the band description and notes shoppers see instead of the scores; null when
+    // there is no published assessment (the score, if any, is then fixture data).
+    private final ShopperAssessment reliabilityForShoppers;
+    private final ShopperAssessment aftermarketForShoppers;
 
     /** A car without a fuel-economy source record: its MPG, if any, is fixture data. */
     public Car(
@@ -95,6 +99,51 @@ public class Car {
             Powertrain powertrain,
             Integer mpgCombinedOfficial,
             FuelEconomyProvenance fuelEconomyProvenance) {
+        this(id, make, model, trim, year, bodyStyle, msrp, usedMarketValue, horsepower, mpgCity, mpgHighway,
+                reliabilityScore, drivetrain, engineCylinders, transmission, aftermarketSupport, discontinuedMake,
+                cargoCapacityLbs, seatingCapacity, powertrain, mpgCombinedOfficial, fuelEconomyProvenance, null, null);
+    }
+
+    /**
+     * A car with what shoppers are told about its published assessments (Stage 6 item 6): each null when the score
+     * does not come from a published assessment (not assessed, or fixture data, whose bands no reviewer chose).
+     *
+     * @throws IllegalArgumentException as the constructor above, or if a shopper assessment is given without its
+     *                                  score (a published assessment always publishes one)
+     */
+    public Car(
+            String id,
+            String make,
+            String model,
+            String trim,
+            int year,
+            BodyStyle bodyStyle,
+            BigDecimal msrp,
+            BigDecimal usedMarketValue,
+            int horsepower,
+            Integer mpgCity,
+            Integer mpgHighway,
+            BigDecimal reliabilityScore,
+            Drivetrain drivetrain,
+            int engineCylinders,
+            Transmission transmission,
+            BigDecimal aftermarketSupport,
+            boolean discontinuedMake,
+            int cargoCapacityLbs,
+            int seatingCapacity,
+            Powertrain powertrain,
+            Integer mpgCombinedOfficial,
+            FuelEconomyProvenance fuelEconomyProvenance,
+            ShopperAssessment reliabilityForShoppers,
+            ShopperAssessment aftermarketForShoppers) {
+        if (reliabilityForShoppers != null && reliabilityScore == null) {
+            throw new IllegalArgumentException(id + ": a reliability assessment for shoppers needs its published "
+                    + "score");
+        }
+        if (aftermarketForShoppers != null && aftermarketSupport == null) {
+            throw new IllegalArgumentException(id + ": an aftermarket assessment for shoppers needs its published "
+                    + "score");
+        }
         if ((mpgCity == null) != (mpgHighway == null)) {
             throw new IllegalArgumentException(id + ": city and highway MPG go together (both or neither)");
         }
@@ -130,6 +179,8 @@ public class Car {
         this.powertrain = powertrain;
         this.mpgCombinedOfficial = mpgCombinedOfficial;
         this.fuelEconomyProvenance = fuelEconomyProvenance;
+        this.reliabilityForShoppers = reliabilityForShoppers;
+        this.aftermarketForShoppers = aftermarketForShoppers;
     }
 
     public String getId() {
@@ -237,6 +288,16 @@ public class Car {
     /** The published aftermarket-support score (1-100, decimals kept), or null if not assessed yet. */
     public BigDecimal getAftermarketSupport() {
         return aftermarketSupport;
+    }
+
+    /** What shoppers see about reliability instead of the score; null without a published assessment. */
+    public ShopperAssessment getReliabilityForShoppers() {
+        return reliabilityForShoppers;
+    }
+
+    /** What shoppers see about aftermarket support instead of the score; null without a published assessment. */
+    public ShopperAssessment getAftermarketForShoppers() {
+        return aftermarketForShoppers;
     }
 
     public boolean isDiscontinuedMake() {

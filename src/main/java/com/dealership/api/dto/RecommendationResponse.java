@@ -8,6 +8,7 @@ import com.dealership.model.Exclusion;
 import com.dealership.model.FuelEconomyProvenance;
 import com.dealership.model.MpgSource;
 import com.dealership.model.Powertrain;
+import com.dealership.model.ShopperAssessment;
 import com.dealership.model.Transmission;
 import com.dealership.service.RecommendationResult;
 
@@ -82,6 +83,10 @@ public class RecommendationResponse {
      *   <li>{@code fuelEconomySource}: where the figures come from, including a PRELIMINARY model year</li>
      * </ul>
      * Each is null in JSON when absent: missing MPG is never 0.
+     * <p>
+     * Reliability and aftermarket support are words only (Stage 6 item 6, owner 2026-12-30): {@code reliability} and
+     * {@code aftermarket} carry the band description and the shopper notes of the published assessment, null when
+     * there is none. The scores rank the cars but are never sent; there is deliberately no field for them.
      */
     public static class CarDto {
         private final String id;
@@ -97,18 +102,18 @@ public class RecommendationResponse {
         private final MpgSource mpgSource;
         private final Powertrain powertrain;
         private final FuelEconomySourceDto fuelEconomySource;
-        private final BigDecimal reliabilityScore;     // null in JSON: not assessed yet
         private final Drivetrain drivetrain;
         private final int engineCylinders;
         private final Transmission transmission;
-        private final BigDecimal aftermarketSupport;   // null in JSON: not assessed yet
+        private final ShopperAssessmentDto reliability;   // null in JSON: no published assessment
+        private final ShopperAssessmentDto aftermarket;   // as reliability
 
         public CarDto(
                 String id, String make, String model, int year, BodyStyle bodyStyle,
                 BigDecimal msrp, BigDecimal usedMarketValue, int horsepower, Integer mpgAverage, Integer mpgCombined,
                 MpgSource mpgSource, Powertrain powertrain, FuelEconomySourceDto fuelEconomySource,
-                BigDecimal reliabilityScore, Drivetrain drivetrain, int engineCylinders,
-                Transmission transmission, BigDecimal aftermarketSupport) {
+                Drivetrain drivetrain, int engineCylinders, Transmission transmission,
+                ShopperAssessmentDto reliability, ShopperAssessmentDto aftermarket) {
             this.id = id;
             this.make = make;
             this.model = model;
@@ -122,11 +127,11 @@ public class RecommendationResponse {
             this.mpgSource = mpgSource;
             this.powertrain = powertrain;
             this.fuelEconomySource = fuelEconomySource;
-            this.reliabilityScore = reliabilityScore;
             this.drivetrain = drivetrain;
             this.engineCylinders = engineCylinders;
             this.transmission = transmission;
-            this.aftermarketSupport = aftermarketSupport;
+            this.reliability = reliability;
+            this.aftermarket = aftermarket;
         }
 
         public String getId() { return id; }
@@ -142,11 +147,11 @@ public class RecommendationResponse {
         public MpgSource getMpgSource() { return mpgSource; }
         public Powertrain getPowertrain() { return powertrain; }
         public FuelEconomySourceDto getFuelEconomySource() { return fuelEconomySource; }
-        public BigDecimal getReliabilityScore() { return reliabilityScore; }
         public Drivetrain getDrivetrain() { return drivetrain; }
         public int getEngineCylinders() { return engineCylinders; }
         public Transmission getTransmission() { return transmission; }
-        public BigDecimal getAftermarketSupport() { return aftermarketSupport; }
+        public ShopperAssessmentDto getReliability() { return reliability; }
+        public ShopperAssessmentDto getAftermarket() { return aftermarket; }
 
         public static CarDto from(Car car) {
             return new CarDto(
@@ -154,8 +159,17 @@ public class RecommendationResponse {
                     car.getMsrp(), car.getUsedMarketValue(), car.getHorsepower(), car.getMpgAverage(),
                     car.getMpgCombinedOfficial(), car.getMpgSource(), car.getPowertrain(),
                     FuelEconomySourceDto.from(car.getFuelEconomyProvenance()),
-                    car.getReliabilityScore(), car.getDrivetrain(), car.getEngineCylinders(),
-                    car.getTransmission(), car.getAftermarketSupport());
+                    car.getDrivetrain(), car.getEngineCylinders(), car.getTransmission(),
+                    ShopperAssessmentDto.from(car.getReliabilityForShoppers()),
+                    ShopperAssessmentDto.from(car.getAftermarketForShoppers()));
+        }
+    }
+
+    /** A published assessment for shoppers: the band description and the notes (an empty list when none). */
+    public record ShopperAssessmentDto(String description, List<String> notes) {
+
+        static ShopperAssessmentDto from(ShopperAssessment a) {
+            return a == null ? null : new ShopperAssessmentDto(a.description(), a.notes());
         }
     }
 
