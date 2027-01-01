@@ -289,8 +289,8 @@ functions; Java (`AssessmentPublisher`, `PublishAssessmentMain`) only names the 
   copies score and id, supersedes what it fully covers. **`withdraw_assessment(id, reason)`** (OWNER): clears the scores,
   then WITHDRAWN. Each is one transaction, so a half-published assessment can't exist.
 - **`published_score_problems()`**: the consistency check (stale or mismatched scores, scores without an assessment
-  outside the demo, approved assessments not published); `PublishAssessmentMain check` prints it and exits 1 if it
-  finds anything.
+  outside the demo). Since V7 (below) it returns only these problems; approved assessments not yet published are
+  listed separately by `assessments_waiting_to_publish()`.
 - **Overall confidence** stays a hand-assigned LOW / MEDIUM / HIGH with written reasoning (a CHECK); changing it on
   approval needs a note.
 
@@ -528,6 +528,12 @@ This was planned for Stage 7 and was brought forward to Stage 5 by the owner's d
   exists, because records under the old draft rubric can't be converted without inventing area scores (none existed
   when it was written). The two `car_specs` scores become `NUMERIC`: `RubricVersion1UpgradeTest` migrates a V5 demo
   with the 44 fixtures and checks every score is unchanged (88 stays 88), and that an old assessment stops V6.
+
+- **V7, the check split, changes no table.** `published_score_problems()` keeps its name and columns and drops
+  V4's "approved but not published here" rows; `assessments_waiting_to_publish()` lists them instead (public id,
+  dimension, assessment id, reason), adding "it can't be published as it stands: ..." with the validation problems
+  when the catalogue changed after the approval. `PublishAssessmentMain check` prints both sections and exits 1 only
+  for problems (owner, 2026-12-30 and 2026-12-31).
 
 **Backup and recovery.** Flyway Community has no undo migration. Before migrating a database that holds anything:
 
