@@ -4,7 +4,6 @@ import com.dealership.model.Car;
 import com.dealership.model.CarRecommendation;
 import com.dealership.model.BodyStyle;
 import com.dealership.model.Drivetrain;
-//import com.dealership.model.Transmission;
 import com.dealership.model.VehicleCondition;
 import com.dealership.preference.UserPreferences;
 import com.dealership.preference.VehicleUseCase;

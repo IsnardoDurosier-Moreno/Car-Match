@@ -3,9 +3,8 @@
 ## Current status
 
 - **Stage:** 6 (REST API), in progress. Stages 0-5 complete.
-- **Branch:** `stage-6-spring-walkthrough` (Stage 6 PR A: items 1 and 2, documentation). Stage 5 item 1 was merged as
-  #29, completing Stage 5.
-- **Open in Stage 6:** items 3-7 (PRs B-E).
+- **Branch:** `stage-6-no-default-password` (Stage 6 PR B: items 3 and 7). PR A (items 1 and 2) was merged as #30.
+- **Open in Stage 6:** items 4-6 (PRs C-E).
 
 ## Stage progress
 
@@ -19,7 +18,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 3 | JDBC | **100%** (8 of 8) |
 | 4 | Backend architecture | **100%** (9 of 9) |
 | 5 | Vehicle data import (ETL) | **100%** (17 of 17) |
-| 6 | REST API (Spring Boot) | **29%** (2 of 7) |
+| 6 | REST API (Spring Boot) | **57%** (4 of 7) |
 | 7 | Users and saved data | 0% |
 | 8 | Frontend | 0% |
 | 9 | Refinement | 0% |
@@ -117,12 +116,13 @@ PR D = item 5, PR E = item 6; each PR is planned and authorized separately.
 - [x] 1. Walkthrough of the existing Spring code: dependency injection, `@Bean`, controllers, DTOs, MockMvc tests
   (ARCHITECTURE.md, "Spring layer walkthrough")
 - [x] 2. API reference: endpoints, request and response fields, error format (`API.md`)
-- [ ] 3. No default database password: start-up refuses without `DB_PASSWORD` in JDBC mode
+- [x] 3. No default database password: start-up refuses without `DB_PASSWORD` in JDBC mode (owner: also the commands
+  and the database tests)
 - [ ] 4. The request exposes importance weights and the required/preferred variants, validated, with MockMvc tests
 - [ ] 5. The response adds the potential match, coverage and the per-criterion breakdown
 - [ ] 6. Reliability and aftermarket for shoppers: the band description and notes from the published assessment,
   never the number (owner: hidden in the API, not only in the frontend)
-- [ ] 7. Cleanups (the commented-out import in the controller)
+- [x] 7. Cleanups (the commented-out import in the controller)
 
 ## Decisions
 
@@ -987,3 +987,26 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
   own beans), so its wiring (the policy wrapper, the database checks) is untested; a `@SpringBootTest` is suggested
   with item 3. The default password fallback is in both `application.properties` and `AppConfig` (item 3).
 - No code changes.
+
+### 2027-01-01 (Stage 6 PR B; branch `stage-6-no-default-password`: items 3 and 7)
+- PR #30 (items 1 and 2) was merged. The owner chose to remove the default password everywhere (app, commands, tests).
+- No default `DB_PASSWORD`:
+  - App: `application.properties` reads `${DB_PASSWORD:}`; `AppConfig`'s `@Value` default is empty; in JDBC mode
+    start-up refuses with "DB_PASSWORD is not set; the app needs it to connect to the database (REPOSITORY_TYPE=jdbc)".
+    In-memory mode needs no password.
+  - Commands: `DatabaseConfig.fromEnvironment` refuses ("...; the commands need it to connect to the database"), via
+    the shared `DatabaseConfig.requirePassword`. Checked by hand: `DatabaseMain info` without the variable stops with
+    that message.
+  - Tests: `TestDatabase` fails with "DB_PASSWORD is not set: set it to run the database tests" instead of trying
+    `postgres` (checked by hand: without the variable, `JdbcCarRepositoryTest` errors with that message).
+- `AppConfigTest` (new) loads the real `AppConfig`: the whole app in memory through MockMvc (the Tesla 404s, a
+  recommendation works) and, with an `ApplicationContextRunner`, JDBC mode refused without a password (empty and
+  blank) and started with one on the `_test` database, through the policy. This closes the gap found in PR A.
+  `DatabasePasswordTest` (new): the commands' refusal, the defaults kept for the other settings, and no default in
+  `application.properties`.
+- Item 7: the commented-out imports removed from `RecommendationController` and `Main`.
+- Docs: README (JDBC Mode without a password value; tests need `DB_PASSWORD`), ARCHITECTURE.md (walkthrough: the
+  rule and the new test), API.md (start-up).
+- Tests: `mvn -q -B clean test`: 587 tests, 0 failures, 0 errors, 0 skipped. Mutation checks: 5 rules (app refusal,
+  blank password, commands' refusal, properties default, the policy wrapper in the real wiring), each caught; files
+  restored.

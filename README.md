@@ -18,7 +18,7 @@ mvn -q -B clean test
 
 Always include `clean`: an IDE build can leave old compiled classes in `target/` that make tests pass or fail for the wrong reason.
 
-The database tests (`JdbcCarRepositoryTest`, `RepositoryParityTest`, `SchemaTest`, `SeedConsistencyTest`, `JoinPracticeTest`, `CatalogueUpgradeTest`, `CatalogueKindTest`, `DatabaseMigrationsTest`, and the `etl` loader, importer, and publisher tests) run against a local PostgreSQL server, using `DB_URL`, `DB_USER`, and `DB_PASSWORD` (same defaults as the app). They create and drop their own databases (every name ends in `_test`), build them with the real migrations, and never touch your data. Without a reachable server they are skipped, not failed. Docker is not needed.
+The database tests (`JdbcCarRepositoryTest`, `RepositoryParityTest`, `SchemaTest`, `SeedConsistencyTest`, `JoinPracticeTest`, `CatalogueUpgradeTest`, `CatalogueKindTest`, `DatabaseMigrationsTest`, and the `etl` loader, importer, and publisher tests) run against a local PostgreSQL server, using `DB_URL`, `DB_USER`, and `DB_PASSWORD` (same defaults as the app). `DB_PASSWORD` has no default: without it the database tests fail with "DB_PASSWORD is not set" instead of trying a well-known password. They create and drop their own databases (every name ends in `_test`), build them with the real migrations, and never touch your data. Without a reachable server they are skipped, not failed. Docker is not needed.
 
 ### Databases: real, demo, test
 
@@ -155,12 +155,15 @@ fields, and errors: [API.md](API.md).
    ```bash
    mvn -q compile exec:java -Dexec.mainClass=com.dealership.config.DatabaseMain -Dexec.args="recreate-demo"
    ```
-2. Set environment variables and start (the app reads `car_dealership_demo` unless `DB_URL` names another database):
+2. Set environment variables and start (the app reads `car_dealership_demo` unless `DB_URL` names another database).
+   `DB_PASSWORD` is your PostgreSQL password. There is **no default**: without it the app refuses to start in JDBC
+   mode ("DB_PASSWORD is not set; the app needs it to connect to the database"), and so does every command
+   (`DatabaseMain`, the importers, the publisher). Keep it out of files that are committed; a user-level environment
+   variable works well.
 
 ```bash
 set REPOSITORY_TYPE=jdbc
 set DB_USER=postgres
-set DB_PASSWORD=postgres
 mvn spring-boot:run
 ```
 
