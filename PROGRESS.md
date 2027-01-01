@@ -2,9 +2,9 @@
 
 ## Current status
 
-- **Stage:** 6 (REST API) complete once PR E is merged. Stages 0-5 complete. Next: Stage 7 (users and saved data).
-- **Branch:** `stage-6-response-breakdown` (Stage 6 PR E: item 5). PR D (item 6) was merged as #33.
-- **Open in Stage 6:** none.
+- **Stage:** 7 (users and saved data), in progress. Stages 0-6 complete.
+- **Branch:** `stage-7-checklist` (Stage 7 PR A: the checklist). Stage 6 PR E (item 5) was merged as #34.
+- **Open in Stage 7:** items 1-9.
 
 ## Stage progress
 
@@ -19,7 +19,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 4 | Backend architecture | **100%** (9 of 9) |
 | 5 | Vehicle data import (ETL) | **100%** (17 of 17) |
 | 6 | REST API (Spring Boot) | **100%** (7 of 7) |
-| 7 | Users and saved data | 0% |
+| 7 | Users and saved data | 0% (0 of 9) |
 | 8 | Frontend | 0% |
 | 9 | Refinement | 0% |
 
@@ -125,6 +125,22 @@ PR D = item 6, PR E = item 5 (owner, 2027-01-01: item 6 first); each PR is plann
   never the number (owner: hidden in the API, not only in the frontend)
 - [x] 7. Cleanups (the commented-out import in the controller)
 
+### Stage 7 checklist
+Approved by the owner on 2027-01-01. PR A = this checklist (docs); every later PR is planned and authorized
+separately.
+- [ ] 1. Walkthrough of JDBC transactions: autocommit, commit and rollback, isolation levels, locking (ARCHITECTURE.md)
+- [ ] 2. V8 migration: `users`, normalized `preference_profiles` with child tables for the sets, `saved_vehicles`;
+  constraints; upgrade test; local databases backed up and migrated after merge
+- [ ] 3. Repository: users, profiles and saved vehicles; saving a profile is one transaction (a failure halfway leaves
+  nothing stored)
+- [ ] 4. Optimistic locking on profiles (`version`): a concurrent second save is refused, never a lost update
+- [ ] 5. Service: profile <-> `UserPreferences` (the core's rules validate a profile on save); recommendations from
+  a saved profile; a saved car hidden by policy or removed is reported, never silently dropped
+- [ ] 6. Deleting a user removes everything of theirs in one transaction (hard delete)
+- [ ] 7. Login: passwords hashed with BCrypt (Spring Security), session login; no user-data endpoint exists without it
+- [ ] 8. API endpoints for profiles and saved vehicles, each user reaching only their own data
+- [ ] 9. Docs: ARCHITECTURE.md (user data model, transactions, login), API.md, PROGRESS.md
+
 ## Decisions
 
 | Date | Decision |
@@ -179,6 +195,8 @@ PR D = item 6, PR E = item 5 (owner, 2027-01-01: item 6 first); each PR is plann
 | 2026-12-31 | **V6 design (owner, before item 16):** (1) reliability's drivetrain scope is **SPECIFIED** only (no longer ANY with a justification). (2) Area and category scores are **whole numbers** 1-100; only the calculated score has decimals. (3) A score of 90 or more without the HIGH label **refuses** submission and approval; it is never held at 89.99. (4) Repair-cost tiers are **reviewer guidance only**: nothing records or checks them. (5) Every area is assessed and scored **at submission** (not only at approval), so the owner reviews complete work only. |
 | 2026-12-31 | **Check split (owner, before item 17):** an approved assessment that can no longer be published as it stands (the catalogue changed after the approval) is listed under **Waiting to publish** with the reason, not counted as a problem; the check still passes, and the line says it needs a revision or a withdrawal. | Shoppers see nothing wrong (it isn't published), so it is work to do, not an error |
 | 2027-01-01 | **API request (owner, Stage 6 item 4):** the request uses the engine's field names (`preferredBudgetMin`, `requiredMinMpg`, `requiredMinHorsepower`, `requiredMaxHorsepower` replace `budgetMin`, `minMpg`, `minHorsepower`, `maxHorsepower`), so every field says whether it is required or preferred; a breaking change, accepted because no client exists yet. The budget minimum is optional, as in the engine. | One vocabulary from request to engine; no translation layer |
+| 2027-01-01 | **Hidden scores (owner, Stage 6 items 5 and 6):** no API field carries the reliability or aftermarket number, and their breakdown rows have none; that a client choosing the weights can still work them out from the match is accepted and documented (API.md). Demo fixtures show `null` words; no notes = an empty list; the potential match and coverage are always sent (showing them only below 100% is the frontend's choice); the USE_CASE row keeps its numbers. | Shoppers are never shown the number; full secrecy would mean no exact match figures |
+| 2027-01-01 | **Stage 7 design (owner):** login is part of Stage 7 (BCrypt through Spring Security, session login), before any user-data endpoint; preference profiles are **normalized** (a row for single values, child tables for sets and importance ratings), not JSONB; the user row is minimal (public UUID, email unique ignoring case, display name, created_at, password hash); a saved vehicle's configuration is `ON DELETE RESTRICT`; deleting a user is a hard delete in one transaction. | User data can't be reloaded; the database checks what it can; personal data kept minimal |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -1079,3 +1097,10 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
   restored.
 - Docs: API.md (real example for `c001`, field table, what "never sent" covers), ARCHITECTURE.md (DTOs).
 - **Stage 6 complete (7 of 7).**
+
+### 2027-01-01 (Stage 7 PR A; branch `stage-7-checklist`: the checklist, documentation)
+- PR #34 (Stage 6 item 5) was merged: **Stage 6 complete**.
+- The owner approved the Stage 7 checklist (9 items) and its design: login within Stage 7, normalized profiles, a
+  minimal user row; a saved vehicle's configuration `ON DELETE RESTRICT`; hard delete of a user (decisions table).
+- ROADMAP.md: Stage 7's outcomes name login.
+- No code changes.
