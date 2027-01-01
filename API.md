@@ -25,38 +25,53 @@ Example request:
 
 ```json
 {
-  "budgetMin": 20000,
   "budgetMax": 40000,
+  "preferredBudgetMin": 20000,
   "vehicleTypes": ["SEDAN", "SUV"],
-  "minMpg": 25,
+  "requiredMinMpg": 25,
   "minPassengers": 4,
   "condition": "EITHER",
   "preferredDrivetrains": ["FWD", "AWD"],
-  "primaryUseCase": "DAILY_DRIVING"
+  "primaryUseCase": "DAILY_DRIVING",
+  "importance": {"FUEL_ECONOMY": 9, "PERFORMANCE": 3}
 }
 ```
 
 ### Request fields
 
-API names differ from the engine's for four fields (shown in brackets); error messages use the API names.
+The names are the engine's own, so each says what kind of field it is:
+- **Requirements** (`required…`, `budgetMax`, `vehicleTypes`, `minPassengers`, `condition`) are pass/fail: a car that
+  fails one is left out.
+- **Preferences** (`preferred…`, the use cases) only change the ranking.
+- A criterion can have both, e.g. `"requiredMinMpg": 20, "preferredMinMpg": 30` = "at least 20, ideally 30".
 
 | Field | Type | Required | Default | Meaning and rules |
 |---|---|---|---|---|
-| `budgetMin` | number | yes | | Preferred lowest price (`preferredBudgetMin`). At least 0; at most `budgetMax`. |
-| `budgetMax` | number | yes | | Highest price; greater than 0. A car's price is its MSRP for the current model year, otherwise its used market value. |
+| `budgetMax` | number | **yes** | | Highest price, a requirement; greater than 0. A car's price is its MSRP for the current model year, otherwise its used market value. |
+| `requiredBudgetMin` | number | no | | Lowest price, a requirement; at least 0, at most `budgetMax`. |
+| `preferredBudgetMin` | number | no | | Preferred lowest price (scored); at least 0, at most `budgetMax`. |
 | `vehicleTypes` | array of `SEDAN`, `HATCHBACK`, `COUPE`, `CONVERTIBLE`, `WAGON`, `SUV`, `CROSSOVER`, `TRUCK`, `VAN`, `MINIVAN` | no | any | Required body styles. |
-| `minHorsepower` | integer | no | | Required minimum (`requiredMinHorsepower`); greater than 0; at most `maxHorsepower`. |
-| `maxHorsepower` | integer | no | | Required maximum (`requiredMaxHorsepower`); greater than 0. |
-| `minMpg` | integer | no | | Required minimum MPG, city/highway average (`requiredMinMpg`); greater than 0. A car without verified gasoline MPG is excluded and listed in `exclusions`. |
 | `minPassengers` | integer | no | 2 | Required seats; at least 1. |
 | `condition` | `NEW`, `USED`, `EITHER` | no | `EITHER` | New means the current model year. |
-| `preferredDrivetrains` | array of `FWD`, `RWD`, `AWD`, `FOUR_WD` | no | | Preferred, scored (not a requirement). |
-| `preferredTransmissions` | array of `MANUAL`, `AUTOMATIC`, `CVT`, `DCT` | no | | Preferred, scored. |
-| `primaryUseCase` | `DAILY_DRIVING`, `PROJECT`, `RACE`, `TRACK`, `SHOW_CAR`, `TOWING`, `STORAGE`, `HAULING` | yes | | What the car is mainly for; sets the use-case score. |
+| `requiredDrivetrains` | array of `FWD`, `RWD`, `AWD`, `FOUR_WD` | no | any | Required drivetrains. |
+| `preferredDrivetrains` | same values | no | | Preferred drivetrains (scored). |
+| `requiredTransmissions` | array of `MANUAL`, `AUTOMATIC`, `CVT`, `DCT` | no | any | Required transmissions. |
+| `preferredTransmissions` | same values | no | | Preferred transmissions (scored). |
+| `requiredMinMpg` | integer | no | | Required minimum MPG (city/highway average); greater than 0. A car without verified gasoline MPG is excluded and listed in `exclusions`. |
+| `preferredMinMpg` | integer | no | | Preferred minimum MPG (scored); greater than 0. |
+| `requiredMinHorsepower`, `requiredMaxHorsepower` | integer | no | | Required horsepower range; each greater than 0, min at most max. |
+| `preferredMinHorsepower`, `preferredMaxHorsepower` | integer | no | | Preferred horsepower range (scored); each greater than 0, min at most max. |
+| `primaryUseCase` | `DAILY_DRIVING`, `PROJECT`, `RACE`, `TRACK`, `SHOW_CAR`, `TOWING`, `STORAGE`, `HAULING` | **yes** | | What the car is mainly for; sets the use-case score. |
 | `secondaryUseCases` | array of the same values | no | | Also scored; the primary use case is removed from this list if repeated. |
+| `importance` | object: criterion -> integer 0-10 | no | every criterion at its default | How much each criterion counts; 0 = don't care. Criteria: `BUDGET`, `FUEL_ECONOMY`, `PERFORMANCE`, `DRIVETRAIN_TRANSMISSION`, `USE_CASE`, `RELIABILITY`, `AFTERMARKET`. A criterion left out keeps its default weight; rating every criterion 0 is refused. |
 
-Arrays must not contain `null`. Unknown JSON fields are ignored. Not exposed yet (Stage 6 item 4): importance
-weights (0-10 per criterion) and the required/preferred variants of the other criteria.
+Arrays must not contain `null`, and a rating must not be `null`. **An unknown field is refused** (400, "is not a field
+of this request"), never ignored, so a misspelt or old name can't silently drop a requirement.
+
+> **Breaking change (Stage 6 item 4, 2027-01-01).** Four fields were renamed to the engine's names: `budgetMin` ->
+> `preferredBudgetMin` (and it is no longer required), `minHorsepower` -> `requiredMinHorsepower`, `maxHorsepower` ->
+> `requiredMaxHorsepower`, `minMpg` -> `requiredMinMpg`. An exclusion's `requirement` is now `"requiredMinMpg"`. The
+> old names are refused as unknown fields.
 
 ### Response
 
@@ -86,7 +101,7 @@ the only fixture without MPG (the Tesla) is hidden by dealership policy.
   "exclusions": [
     {
       "carId": "c099", "make": "Example", "model": "Unverified", "year": 2024, "trim": "Base",
-      "requirement": "minMpg", "reason": "FUEL_ECONOMY_NOT_VERIFIED",
+      "requirement": "requiredMinMpg", "reason": "FUEL_ECONOMY_NOT_VERIFIED",
       "message": "Excluded: You require at least 25 MPG, but this vehicle's verified gasoline MPG is unavailable."
     }
   ]
@@ -111,12 +126,12 @@ numbers and are never interchangeable.
 
 | Field | Meaning |
 |---|---|
-| `mpgAverage` | The calculated average of the city and highway MPG ratings, `(city + highway) / 2` in whole numbers. This is what scoring and `minMpg` use, and what explanations call "N mpg (average of city and highway ratings)". `null` when gasoline MPG is not assessed (never 0). |
+| `mpgAverage` | The calculated average of the city and highway MPG ratings, `(city + highway) / 2` in whole numbers. This is what scoring, `requiredMinMpg` and `preferredMinMpg` use, and what explanations call "N mpg (average of city and highway ratings)". `null` when gasoline MPG is not assessed (never 0). |
 | `mpgCombined` | EPA's **official combined MPG**, from the selected source record. **Nullable, and not the calculated average.** `null` for a car without approved source provenance, which includes **every demo fixture car**, and always `null` for a BEV or PHEV (a PHEV's gasoline-mode combined figure is a separate measurement, never this field). Shown only, never used for scoring. |
 | `mpgSource` | `SOURCE_RECORD` (copied from an approved record), `FIXTURE` (made-up demo or test data), or `null` (no MPG). |
 | `powertrain` | `GASOLINE`, `CONVENTIONAL_HYBRID`, `BEV` or `PHEV` from the selected source record; `null` = not verified. |
 | `fuelEconomySource` | Where the figures come from: source kind, value kind (`AS_PUBLISHED`, or `ORIGINAL_STICKER` for EPA Trends), the model year's status (`FINAL`, `PRELIMINARY`, `NOT_STATED`), the source's stated date, retrieval time and archive snapshot time. `null` without a source record. |
-| `exclusions` | Cars left out for a stated reason, today only `FUEL_ECONOMY_NOT_VERIFIED`: `minMpg` is set and the car meets every other requirement, but its verified gasoline MPG is unavailable. Cars hidden by dealership policy are never listed. |
+| `exclusions` | Cars left out for a stated reason, today only `FUEL_ECONOMY_NOT_VERIFIED`: `requiredMinMpg` is set and the car meets every other requirement, but its verified gasoline MPG is unavailable. Cars hidden by dealership policy are never listed. |
 
 > **Breaking change (V5, PR A).** `mpgCombined` used to be a whole number holding the calculated city/highway
 > average. That value is now `mpgAverage`. `mpgCombined` now means EPA's official combined MPG and may be `null`;
@@ -135,16 +150,16 @@ Every 4xx and 5xx body except 404 from `GET /api/cars/{id}` has the same shape:
 
 ```json
 {"status": 400, "error": "Invalid preferences", "message": "The request has 1 problem.",
- "violations": [{"field": "budgetMin", "message": "must be at most budgetMax (30000)"}]}
+ "violations": [{"field": "preferredBudgetMin", "message": "must be at most budgetMax (30000)"}]}
 ```
 
 `violations` is present only when there are some. Every problem in a request is reported at once.
 
 | Status | `error` | When |
 |---|---|---|
-| 400 | `Invalid request` | A required field is missing (`budgetMin`, `budgetMax`, `primaryUseCase`) or below 0 |
-| 400 | `Invalid preferences` | A rule is broken, e.g. `budgetMin` above `budgetMax`, min horsepower above max |
-| 400 | `Unreadable request` | The body isn't JSON, a value has the wrong type, or an enum value is unknown (the allowed values are listed) |
+| 400 | `Invalid request` | A required field is missing (`budgetMax`, `primaryUseCase`), a budget is below 0, or a rating is `null` |
+| 400 | `Invalid preferences` | A rule is broken, e.g. `preferredBudgetMin` above `budgetMax`, a minimum above its maximum, a rating outside 0-10 |
+| 400 | `Unreadable request` | The body isn't JSON, a value has the wrong type, an enum value or criterion is unknown (the allowed values are listed), or a field is unknown |
 | 404 | `Not Found` | Unknown path (an unknown car answers 404 with an empty body) |
 | 405 / 415 | `Method Not Allowed` / `Unsupported Media Type` | Wrong method / content type is not `application/json` |
 | 503 | `Service unavailable` | The database is unreachable or failing; retrying later may work. The message never includes internal details. |
@@ -154,7 +169,7 @@ Details of each case: ARCHITECTURE.md, "Errors and status codes".
 
 ## Changes planned in Stage 6
 
-- Item 4: the request gains importance weights and required/preferred variants.
+- ~~Item 4: the request gains importance weights and required/preferred variants.~~ Done (see the breaking change above).
 - Item 5: each recommendation gains the potential match, coverage and the per-criterion breakdown.
 - Item 6 (**breaking**): `reliabilityScore` and `aftermarketSupport` stop being numbers in the shopper-facing
   response. Shoppers see the band description and one-line notes from the published assessment instead, never the

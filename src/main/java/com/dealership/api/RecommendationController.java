@@ -40,22 +40,31 @@ public class RecommendationController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
+    /** Every field, under the same name (the request uses the engine's names). */
     private UserPreferences toUserPreferences(RecommendationRequest request) {
-        return UserPreferences.builder()
-                // JSON field names are unchanged; they map onto the existing behavior.
-                // required/preferred variants not listed here are not exposed by the API yet (Stage 6).
-                .preferredBudgetMin(request.getBudgetMin())
+        UserPreferences.Builder builder = UserPreferences.builder()
                 .budgetMax(request.getBudgetMax())
+                .requiredBudgetMin(request.getRequiredBudgetMin())
+                .preferredBudgetMin(request.getPreferredBudgetMin())
                 .vehicleTypes(request.getVehicleTypes())
-                .requiredMinHorsepower(request.getMinHorsepower())
-                .requiredMaxHorsepower(request.getMaxHorsepower())
-                .requiredMinMpg(request.getMinMpg())
                 .minPassengers(request.getMinPassengers())
                 .condition(request.getCondition())
+                .requiredDrivetrains(request.getRequiredDrivetrains())
                 .preferredDrivetrains(request.getPreferredDrivetrains())
+                .requiredTransmissions(request.getRequiredTransmissions())
                 .preferredTransmissions(request.getPreferredTransmissions())
+                .requiredMinMpg(request.getRequiredMinMpg())
+                .preferredMinMpg(request.getPreferredMinMpg())
+                .requiredMinHorsepower(request.getRequiredMinHorsepower())
+                .requiredMaxHorsepower(request.getRequiredMaxHorsepower())
+                .preferredMinHorsepower(request.getPreferredMinHorsepower())
+                .preferredMaxHorsepower(request.getPreferredMaxHorsepower())
                 .primaryUseCase(request.getPrimaryUseCase())
-                .secondaryUseCases(request.getSecondaryUseCases())
-                .build();
+                .secondaryUseCases(request.getSecondaryUseCases());
+        if (request.getImportance() != null) {
+            // Null ratings were refused by @Valid; out-of-range ones are reported by build() with every other problem.
+            request.getImportance().forEach(builder::importance);
+        }
+        return builder.build();
     }
 }

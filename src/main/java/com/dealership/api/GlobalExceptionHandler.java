@@ -6,6 +6,7 @@ import com.dealership.repository.RepositoryException;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
+import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -41,7 +42,7 @@ public class GlobalExceptionHandler {
             "The car catalogue is temporarily unavailable. Please try again later.";
     static final String INTERNAL_MESSAGE = "Something went wrong on our side.";
 
-    /** Shape problems found by @Valid on the request object (e.g. budgetMin missing). */
+    /** Shape problems found by @Valid on the request object (e.g. budgetMax missing, a null rating). */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiError> handleValidation(MethodArgumentNotValidException ex) {
         List<FieldViolation> violations = ex.getBindingResult().getFieldErrors().stream()
@@ -51,11 +52,11 @@ public class GlobalExceptionHandler {
         return respond(HttpStatus.BAD_REQUEST, ApiError.withViolations(400, "Invalid request", violations));
     }
 
-    /** Business rules broken, found by UserPreferences.build() (e.g. budgetMin above budgetMax). */
+    /** Business rules broken, found by UserPreferences.build() (e.g. preferredBudgetMin above budgetMax). */
     @ExceptionHandler(InvalidPreferencesException.class)
     public ResponseEntity<ApiError> handleInvalidPreferences(InvalidPreferencesException ex) {
         List<FieldViolation> violations = ex.violations().stream()
-                .map(v -> new FieldViolation(ApiFieldNames.field(v.field()), ApiFieldNames.text(v.message())))
+                .map(v -> new FieldViolation(v.field(), v.message()))   // the request uses the engine's names
                 .toList();
         return respond(HttpStatus.BAD_REQUEST, ApiError.withViolations(400, "Invalid preferences", violations));
     }
@@ -72,6 +73,8 @@ public class GlobalExceptionHandler {
                         .map(Object::toString)
                         .collect(Collectors.joining(", "));
                 message = "\"" + bad.getValue() + "\" is not one of " + allowed;
+            } else if (mismatch instanceof UnrecognizedPropertyException) {
+                message = "is not a field of this request (see API.md)";
             } else {
                 message = "has the wrong type";
             }

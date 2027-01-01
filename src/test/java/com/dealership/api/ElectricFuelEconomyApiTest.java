@@ -73,10 +73,10 @@ class ElectricFuelEconomyApiTest {
     private ObjectMapper objectMapper;
 
     private ResultActions recommend(Integer minMpg) throws Exception {
-        Map<String, Object> body = new HashMap<>(Map.of("budgetMin", 0, "budgetMax", 50000,
+        Map<String, Object> body = new HashMap<>(Map.of("preferredBudgetMin", 0, "budgetMax", 50000,
                 "primaryUseCase", "DAILY_DRIVING"));
         if (minMpg != null) {
-            body.put("minMpg", minMpg);
+            body.put("requiredMinMpg", minMpg);
         }
         return mockMvc.perform(post("/api/recommendations").contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(body))).andExpect(status().isOk());
