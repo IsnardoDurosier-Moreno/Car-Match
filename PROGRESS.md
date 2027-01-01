@@ -2,10 +2,10 @@
 
 ## Current status
 
-- **Stage:** 5 (Vehicle data import), in progress. Stages 0-4 complete.
-- **Branch:** `stage-5-verify-fueleconomy` (item 1: fueleconomy.gov checked on the live site). Item 17 (V7) was
-  merged as #28.
-- **Open in Stage 5:** nothing once this branch is merged; Stage 6 (REST API) is next in ROADMAP order.
+- **Stage:** 6 (REST API), in progress. Stages 0-5 complete.
+- **Branch:** `stage-6-spring-walkthrough` (Stage 6 PR A: items 1 and 2, documentation). Stage 5 item 1 was merged as
+  #29, completing Stage 5.
+- **Open in Stage 6:** items 3-7 (PRs B-E).
 
 ## Stage progress
 
@@ -19,7 +19,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 3 | JDBC | **100%** (8 of 8) |
 | 4 | Backend architecture | **100%** (9 of 9) |
 | 5 | Vehicle data import (ETL) | **100%** (17 of 17) |
-| 6 | REST API (Spring Boot) | 0% |
+| 6 | REST API (Spring Boot) | **29%** (2 of 7) |
 | 7 | Users and saved data | 0% |
 | 8 | Frontend | 0% |
 | 9 | Refinement | 0% |
@@ -110,6 +110,19 @@ Rubric version 1 (approved 2026-12-30; added to Stage 5 by the owner; each PR au
   powertrain codes required; same-codes evidence DIRECT; every area assessed and scored before submission; 90+ needs
   HIGH)
 - [x] 17. Consistency check split: "Problems" (fail) and "Waiting to publish" (listed, doesn't fail)
+
+### Stage 6 checklist
+Approved by the owner on 2027-01-01. Work order: PR A = items 1-2 (docs), PR B = items 3 and 7, PR C = item 4,
+PR D = item 5, PR E = item 6; each PR is planned and authorized separately.
+- [x] 1. Walkthrough of the existing Spring code: dependency injection, `@Bean`, controllers, DTOs, MockMvc tests
+  (ARCHITECTURE.md, "Spring layer walkthrough")
+- [x] 2. API reference: endpoints, request and response fields, error format (`API.md`)
+- [ ] 3. No default database password: start-up refuses without `DB_PASSWORD` in JDBC mode
+- [ ] 4. The request exposes importance weights and the required/preferred variants, validated, with MockMvc tests
+- [ ] 5. The response adds the potential match, coverage and the per-criterion breakdown
+- [ ] 6. Reliability and aftermarket for shoppers: the band description and notes from the published assessment,
+  never the number (owner: hidden in the API, not only in the frontend)
+- [ ] 7. Cleanups (the commented-out import in the controller)
 
 ## Decisions
 
@@ -958,4 +971,19 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
   9 updated. Item 1 ticked: **Stage 5 complete (17 of 17)**.
 - For the owner, not done here: a written answer from DOE/ORNL on production use (FuelEconomy@ornl.gov), and whether
   to register the live file as a source (a new manifest entry, separately authorized).
+- No code changes.
+
+### 2027-01-01 (Stage 6 PR A; branch `stage-6-spring-walkthrough`: items 1 and 2, documentation)
+- PR #29 (Stage 5 item 1) was merged: **Stage 5 complete**.
+- The owner approved the Stage 6 checklist (7 items), chose to hide the reliability and aftermarket numbers in the API
+  itself (item 6), and authorized PR A.
+- ARCHITECTURE.md: new "Spring layer walkthrough" section: how `@SpringBootApplication` finds the pieces; dependency
+  injection through constructors; `AppConfig`'s two `@Bean`s and `@Value`; the controller (`@RequestBody`, `@Valid`,
+  `ResponseEntity`, the name translation); DTOs and Jackson; the error advice; `@WebMvcTest` slices and MockMvc.
+- API.md (new): endpoints, every request field (type, required, default, rules, the four renamed fields), the response
+  (moved from the README, unchanged), errors with each `error` name, and the planned Stage 6 changes, including the
+  breaking change of item 6. README's REST section now points to it.
+- Found while reading, recorded in the walkthrough: no Spring test loads `AppConfig` (each API test class supplies its
+  own beans), so its wiring (the policy wrapper, the database checks) is untested; a `@SpringBootTest` is suggested
+  with item 3. The default password fallback is in both `application.properties` and `AppConfig` (item 3).
 - No code changes.

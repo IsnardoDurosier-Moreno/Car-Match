@@ -622,6 +622,141 @@ try (Connection conn = dataSource.getConnection();           // borrow from the 
   `JdbcCarRepositoryTest`, and `RepositoryParityTest` runs the whole engine on both repositories and requires
   identical rankings, percentages, and tie order.
 
+## Spring layer walkthrough (Stage 6)
+
+The recommendation engine is plain Java (`model`, `filter`, `scoring`, `service`): `Main` and the tests run it without
+Spring. Spring Boot adds one thing on top, an HTTP front door: `api/` (controller, DTOs, error handler) and
+`config/AppConfig` (how the objects are built). The endpoints and JSON fields are in [API.md](API.md).
+
+```
+HTTP request ─► DispatcherServlet ─► RecommendationController ─► RecommendationEngine ─► CarRepository
+  (JSON)           (Spring MVC)        │ @Valid RecommendationRequest    (plain Java)        (in-memory or JDBC)
+                                       │ toUserPreferences(...)
+                                       ▼
+HTTP response ◄── Jackson ◄──────── RecommendationResponse (DTO)       GlobalExceptionHandler ─► ApiError (4xx/5xx)
+```
+
+### Start-up: how Spring finds the pieces
+
+- `CarDealershipApplication` is annotated `@SpringBootApplication`. That turns on **component scanning** of its
+  package, `com.dealership`, and everything below it, plus Spring Boot's auto-configuration (the embedded Tomcat
+  server on port 8080, Jackson for JSON, Bean Validation).
+- Scanning finds three kinds of classes by their annotations: `@Configuration` (`AppConfig`), `@RestController`
+  (`RecommendationController`) and `@RestControllerAdvice` (`GlobalExceptionHandler`). The engine classes have no
+  annotations, so Spring never creates them on its own: only through `AppConfig`.
+- `application.properties` supplies the settings: `server.port`, `spring.datasource.*` (read from `DB_URL`, `DB_USER`,
+  `DB_PASSWORD`), `dealership.repository.type` (from `REPOSITORY_TYPE`, default `inmemory`), and
+  `spring.flyway.enabled=false` (the app never migrates; see "Migrations (Flyway)").
+
+### Dependency injection
+
+A class **asks** for the objects it needs in its constructor instead of creating them:
+
+```java
+public RecommendationController(RecommendationEngine engine, CarRepository repository) {
+    this.engine = engine;
+    this.repository = repository;
+}
+```
+
+- The controller never writes `new JdbcCarRepository(...)`. It depends on the `CarRepository` **interface**, and
+  Spring passes in whichever implementation `AppConfig` built. The same controller therefore serves the in-memory
+  fixtures in tests and PostgreSQL in JDBC mode, unchanged.
+- With a single constructor Spring needs no annotation (`@Autowired` is optional). Constructor injection also makes
+  the fields `final`: a controller can't exist half-built.
+- This is the same idea as the plain-Java core, where `RecommendationEngine` takes a repository, a filter and a
+  scorer. Spring only automates the wiring that `Main` does by hand.
+
+### `@Configuration` and `@Bean`
+
+`AppConfig` is the recipe. Each `@Bean` method returns one object (a **bean**) that Spring builds once at start-up
+and shares with everything that asks for that type (a singleton):
+
+| Bean | What the method does |
+|---|---|
+| `carRepository` | Reads `dealership.repository.type`. `jdbc`: checks the database first (schema at the latest migration, catalogue kind set; it refuses to start otherwise), then a HikariCP pool that runs every statement as the application role. Anything else: `InMemoryCarRepository` (the 44 fixtures). Either way it is wrapped in `ExcludedMakesCarRepository`, so the dealership policy applies to every car the app can return. |
+| `recommendationEngine` | `new RecommendationEngine(carRepository, new CarFilter(), new RecommendationScorer())`. Its parameter is the bean above: Spring resolves the dependency by type. |
+
+- `@Value("${dealership.repository.type:inmemory}")` injects a setting; the text after `:` is the default when the
+  setting is missing.
+- Spring decides the **order**: `recommendationEngine` needs a `CarRepository`, so `carRepository` is built first. A
+  missing bean, or two beans of one type with no way to choose, stops start-up with an error naming them.
+- Known issue (Stage 6 item 3): the datasource password falls back to `postgres` when `DB_PASSWORD` isn't set, both
+  in `application.properties` and in `AppConfig`'s `@Value` default. The app should refuse to start instead.
+
+### The controller
+
+```java
+@RestController                      // every method's return value is written as the response body (JSON)
+@RequestMapping("/api")              // prefix for every path below
+public class RecommendationController {
+    @PostMapping("/recommendations")
+    public ResponseEntity<RecommendationResponse> recommend(@Valid @RequestBody RecommendationRequest request) { ... }
+
+    @GetMapping("/cars/{id}")
+    public ResponseEntity<RecommendationResponse.CarDto> getCar(@PathVariable("id") String id) { ... }
+}
+```
+
+- `@RequestBody`: Jackson reads the JSON body into a `RecommendationRequest`, matching JSON names to setters. An
+  unknown enum value or a wrong type fails here (`HttpMessageNotReadableException`, 400).
+- `@Valid`: Bean Validation then checks the DTO's annotations (`@NotNull`, `@DecimalMin`) before the method runs;
+  a failure is `MethodArgumentNotValidException` (400). These check only the request's **shape**. The business rules
+  (for example budget minimum at most maximum) are in `UserPreferences.build()`, the same for the API, `Main` and the
+  tests, so they are written once (see "Validation rules").
+- `toUserPreferences` translates the API's names into the core's (`budgetMin` -> `preferredBudgetMin`, `minMpg` ->
+  `requiredMinMpg`, ...). Only 12 of the core's options are exposed today (Stage 6 item 4).
+- `ResponseEntity` sets the status: `ok(...)` is 200; `getCar` answers 404 with an empty body when the repository has
+  no such car (or the policy hides it).
+- The controller holds no logic of its own: translate, call the engine, translate back. That keeps every rule
+  testable without HTTP.
+
+### DTOs (data transfer objects)
+
+`RecommendationRequest` and `RecommendationResponse` are the API's **public contract**, separate from the internal
+`UserPreferences`, `Car` and `CarRecommendation`.
+
+- The core can change without breaking clients, and the API chooses what to show. `CarDto.from(car)` copies only the
+  fields a client should see.
+- The request is a mutable JavaBean (no-argument constructor plus setters), because that is what Jackson fills in by
+  default. Defaults live in the field initialisers: `minPassengers = 2`, `condition = EITHER`.
+- The response classes are read-only (final fields and getters). Jackson writes a getter `getMatchPercentage()` as
+  `"matchPercentage"`. A `null` is written as `null` (missing MPG or an unassessed score is never 0); `ApiError` uses
+  `@JsonInclude(NON_EMPTY)` to leave out empty `violations`.
+- Known gaps: the response has only `rank`, `matchPercentage` (the demonstrated match) and `car`, not the potential
+  match, coverage or breakdown the engine computes (item 5); and it shows the reliability and aftermarket numbers,
+  which shoppers must never see (item 6, owner decision 2026-12-30: band descriptions and notes instead).
+
+### Errors
+
+`@RestControllerAdvice` makes `GlobalExceptionHandler` apply to every controller: each `@ExceptionHandler` method
+turns one exception type into an `ApiError` response, so controllers never catch exceptions themselves. The statuses
+and the rule that 5xx bodies never leak details are in "Errors and status codes" below.
+
+### MockMvc tests
+
+The four API test classes (29 tests) use `@WebMvcTest(RecommendationController.class)`:
+
+- It starts a **slice** of Spring: the web layer only (this controller, the `@RestControllerAdvice`, Jackson, Bean
+  Validation). No server, no port, no database, and `AppConfig` is **not** loaded.
+- `MockMvc` sends a request straight into Spring MVC, in memory, and checks the result:
+
+  ```java
+  mockMvc.perform(post("/api/recommendations").contentType(MediaType.APPLICATION_JSON).content(json))
+         .andExpect(status().isOk())
+         .andExpect(jsonPath("$.recommendations[0].rank").value(1));
+  ```
+
+  `jsonPath` reads the JSON response (`$` is the root). The tests cover the happy path, 400s, 404 for the hidden
+  Tesla, unknown enum values, the 503 that never leaks "db-host:5432", and the fuel-economy fields.
+- Because `AppConfig` isn't loaded, each test class supplies its own beans: three build them in a nested
+  `@TestConfiguration` ("mirrors AppConfig's wiring"), and `ApiErrorHandlingTest` uses `@MockBean` (Mockito mocks it
+  programs to throw, for the 500 and 503 cases). So `AppConfig` itself is not tested by any Spring test: if its wiring changed (for
+  example dropping the `ExcludedMakesCarRepository` wrapper), these tests would still pass. A `@SpringBootTest` that
+  loads the real configuration would close that gap (to plan with item 3).
+- Slices are fast (no database) and isolate the web layer. The engine's rules are already tested in plain JUnit; the
+  MockMvc tests check only what HTTP adds: paths, statuses, JSON names, and error bodies.
+
 ## Validation rules
 
 Checked by `UserPreferences.build()`; every broken rule is reported at once, in field order, as
