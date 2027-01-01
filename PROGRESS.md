@@ -3,8 +3,8 @@
 ## Current status
 
 - **Stage:** 6 (REST API), in progress. Stages 0-5 complete.
-- **Branch:** `stage-6-no-default-password` (Stage 6 PR B: items 3 and 7). PR A (items 1 and 2) was merged as #30.
-- **Open in Stage 6:** items 4-6 (PRs C-E).
+- **Branch:** `stage-6-request-preferences` (Stage 6 PR C: item 4). PR B (items 3 and 7) was merged as #31.
+- **Open in Stage 6:** items 5 and 6 (PRs D and E).
 
 ## Stage progress
 
@@ -18,7 +18,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 3 | JDBC | **100%** (8 of 8) |
 | 4 | Backend architecture | **100%** (9 of 9) |
 | 5 | Vehicle data import (ETL) | **100%** (17 of 17) |
-| 6 | REST API (Spring Boot) | **57%** (4 of 7) |
+| 6 | REST API (Spring Boot) | **71%** (5 of 7) |
 | 7 | Users and saved data | 0% |
 | 8 | Frontend | 0% |
 | 9 | Refinement | 0% |
@@ -118,7 +118,8 @@ PR D = item 5, PR E = item 6; each PR is planned and authorized separately.
 - [x] 2. API reference: endpoints, request and response fields, error format (`API.md`)
 - [x] 3. No default database password: start-up refuses without `DB_PASSWORD` in JDBC mode (owner: also the commands
   and the database tests)
-- [ ] 4. The request exposes importance weights and the required/preferred variants, validated, with MockMvc tests
+- [x] 4. The request exposes importance weights and the required/preferred variants, validated, with MockMvc tests
+  (owner: the engine's names; the budget minimum optional)
 - [ ] 5. The response adds the potential match, coverage and the per-criterion breakdown
 - [ ] 6. Reliability and aftermarket for shoppers: the band description and notes from the published assessment,
   never the number (owner: hidden in the API, not only in the frontend)
@@ -177,6 +178,7 @@ PR D = item 5, PR E = item 6; each PR is planned and authorized separately.
 | 2026-12-30 | **Shoppers, V4 review points, sources (owner):** shoppers never see the number, only the band description and a one-line note per flagged area or category; information stays short and calm, never overwhelming. The confidence-label note on approval is kept. The consistency check is split into "Problems" (fail) and "Waiting to publish" (listed, doesn't fail) (item 17; today both fail). carcomplaints.com is a research lead read by hand (terms: all content copyrighted, unverified visitor reports; DATA_SOURCES.md). Items 16 and 17 added to Stage 5; item 8 confirmed. |
 | 2026-12-31 | **V6 design (owner, before item 16):** (1) reliability's drivetrain scope is **SPECIFIED** only (no longer ANY with a justification). (2) Area and category scores are **whole numbers** 1-100; only the calculated score has decimals. (3) A score of 90 or more without the HIGH label **refuses** submission and approval; it is never held at 89.99. (4) Repair-cost tiers are **reviewer guidance only**: nothing records or checks them. (5) Every area is assessed and scored **at submission** (not only at approval), so the owner reviews complete work only. |
 | 2026-12-31 | **Check split (owner, before item 17):** an approved assessment that can no longer be published as it stands (the catalogue changed after the approval) is listed under **Waiting to publish** with the reason, not counted as a problem; the check still passes, and the line says it needs a revision or a withdrawal. | Shoppers see nothing wrong (it isn't published), so it is work to do, not an error |
+| 2027-01-01 | **API request (owner, Stage 6 item 4):** the request uses the engine's field names (`preferredBudgetMin`, `requiredMinMpg`, `requiredMinHorsepower`, `requiredMaxHorsepower` replace `budgetMin`, `minMpg`, `minHorsepower`, `maxHorsepower`), so every field says whether it is required or preferred; a breaking change, accepted because no client exists yet. The budget minimum is optional, as in the engine. | One vocabulary from request to engine; no translation layer |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -1010,3 +1012,22 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
 - Tests: `mvn -q -B clean test`: 587 tests, 0 failures, 0 errors, 0 skipped. Mutation checks: 5 rules (app refusal,
   blank password, commands' refusal, properties default, the policy wrapper in the real wiring), each caught; files
   restored.
+
+### 2027-01-01 (Stage 6 PR C; branch `stage-6-request-preferences`: item 4)
+- PR #31 (items 3 and 7) was merged. The owner chose the engine's names for every request field and an optional
+  budget minimum (decisions table).
+- `RecommendationRequest`: all 19 engine options under their engine names, plus `importance` (criterion -> 0-10,
+  a null rating refused by `@Valid`). `budgetMax` and `primaryUseCase` stay required; `preferredBudgetMin` is
+  optional. The controller copies every field; `ApiFieldNames` (the translation of four old names) was removed.
+- Added without a separate question, because of the rename: **unknown request fields are refused** (400, "is not a
+  field of this request (see API.md)", `spring.jackson.deserialization.fail-on-unknown-properties=true`). Otherwise a
+  client still sending `minMpg` would silently lose its MPG requirement. For the owner's review.
+- An exclusion's `requirement` is now `"requiredMinMpg"` (it names the request field).
+- Tests: `RequestPreferencesApiTest` (new; every field reaches the engine, captured from a mock; the budget minimum
+  optional; a rating of 11, a null rating, an unknown criterion and an unknown field each answer 400 with the field
+  named, and the engine is never called); `RecommendationControllerTest` (a required drivetrain filters, a preferred
+  one keeps the same cars in another order; importance changes the order, never the cars); existing API tests moved
+  to the new names. `mvn -q -B clean test`: 595 tests, 0 failures, 0 errors, 0 skipped.
+- Mutation checks: 8 (three field mappings, importance mapping, null rating, unknown fields refused and named, budget
+  minimum optional), each caught; files restored.
+- Docs: API.md (request fields, example, the breaking change, errors), ARCHITECTURE.md (walkthrough, errors).

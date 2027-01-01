@@ -62,10 +62,10 @@ class FuelEconomyApiTest {
             car("t1", "Tesla", null, null, null, null, null));
 
     private ResultActions recommend(Integer minMpg) throws Exception {
-        Map<String, Object> body = new HashMap<>(Map.of("budgetMin", 0, "budgetMax", 50000,
+        Map<String, Object> body = new HashMap<>(Map.of("preferredBudgetMin", 0, "budgetMax", 50000,
                 "primaryUseCase", "DAILY_DRIVING"));
         if (minMpg != null) {
-            body.put("minMpg", minMpg);
+            body.put("requiredMinMpg", minMpg);
         }
         return mockMvc.perform(post("/api/recommendations").contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(body))).andExpect(status().isOk());
@@ -90,7 +90,7 @@ class FuelEconomyApiTest {
         recommend(25)
                 .andExpect(jsonPath("$.exclusions", hasSize(1)))
                 .andExpect(jsonPath("$.exclusions[0].carId").value("u1"))
-                .andExpect(jsonPath("$.exclusions[0].requirement").value("minMpg"))
+                .andExpect(jsonPath("$.exclusions[0].requirement").value("requiredMinMpg"))
                 .andExpect(jsonPath("$.exclusions[0].reason").value("FUEL_ECONOMY_NOT_VERIFIED"))
                 .andExpect(jsonPath("$.exclusions[0].message").value(
                         "Excluded: You require at least 25 MPG, but this vehicle's verified gasoline MPG is unavailable."));

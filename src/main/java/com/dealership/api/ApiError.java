@@ -8,7 +8,7 @@ import java.util.List;
  * The one body format for every error response:
  * <pre>
  * {"status": 400, "error": "Invalid preferences", "message": "The request has 1 problem.",
- *  "violations": [{"field": "budgetMin", "message": "must be at most budgetMax (30000)"}]}
+ *  "violations": [{"field": "preferredBudgetMin", "message": "must be at most budgetMax (30000)"}]}
  * </pre>
  * {@code violations} is left out when empty. For 5xx errors {@code message} is always a fixed, generic
  * sentence: details of what failed go to the server log, never to the client.

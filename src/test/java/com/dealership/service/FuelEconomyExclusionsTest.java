@@ -61,7 +61,7 @@ class FuelEconomyExclusionsTest {
         RecommendationResult result = engine.recommendWithExclusions(prefs().requiredMinMpg(25).build());
 
         assertEquals(List.of("k30"), ids(result.recommendations()));
-        assertEquals(List.of(new Exclusion("u1", "Honda", "Model u1", 2022, "Base", "minMpg",
+        assertEquals(List.of(new Exclusion("u1", "Honda", "Model u1", 2022, "Base", "requiredMinMpg",
                 Exclusion.FUEL_ECONOMY_NOT_VERIFIED,
                 "Excluded: You require at least 25 MPG, but this vehicle's verified gasoline MPG is unavailable.")),
                 result.exclusions());

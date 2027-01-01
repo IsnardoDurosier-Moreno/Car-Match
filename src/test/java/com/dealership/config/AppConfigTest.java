@@ -41,7 +41,7 @@ class AppConfigTest {
     @Test
     void theWholeAppAnswersARecommendation() throws Exception {
         mockMvc.perform(post("/api/recommendations").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"budgetMin\": 0, \"budgetMax\": 500000, \"primaryUseCase\": \"DAILY_DRIVING\"}"))
+                        .content("{\"preferredBudgetMin\": 0, \"budgetMax\": 500000, \"primaryUseCase\": \"DAILY_DRIVING\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.recommendations[0].rank").value(1))
                 .andExpect(jsonPath("$.recommendations[?(@.car.make == 'Tesla')]").isEmpty());

@@ -61,7 +61,7 @@ class ApiErrorHandlingTest {
     /** A valid request; each test changes one or two fields. */
     private static Map<String, Object> validBody() {
         Map<String, Object> body = new HashMap<>();
-        body.put("budgetMin", 20000);
+        body.put("preferredBudgetMin", 20000);
         body.put("budgetMax", 40000);
         body.put("condition", "EITHER");
         body.put("primaryUseCase", "DAILY_DRIVING");
@@ -87,9 +87,9 @@ class ApiErrorHandlingTest {
     // --- 400: business rules (InvalidPreferencesException) ---
 
     @Test
-    void budgetMinAboveBudgetMaxIs400WithTheApiFieldName() throws Exception {
+    void budgetMinAboveBudgetMaxIs400WithTheFieldName() throws Exception {
         Map<String, Object> body = validBody();
-        body.put("budgetMin", 50000);
+        body.put("preferredBudgetMin", 50000);
         body.put("budgetMax", 30000);
 
         postBody(body)
@@ -97,36 +97,36 @@ class ApiErrorHandlingTest {
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.error").value("Invalid preferences"))
                 .andExpect(jsonPath("$.message").value("The request has 1 problem."))
-                .andExpect(jsonPath("$.violations[0].field").value("budgetMin"))      // not preferredBudgetMin
+                .andExpect(jsonPath("$.violations[0].field").value("preferredBudgetMin"))
                 .andExpect(jsonPath("$.violations[0].message").value("must be at most budgetMax (30000)"));
     }
 
     @Test
-    void fieldNamesInsideMessagesAreTranslatedToo() throws Exception {
+    void messagesNameTheFieldsTheClientSent() throws Exception {
         Map<String, Object> body = validBody();
-        body.put("minHorsepower", 400);
-        body.put("maxHorsepower", 200);
+        body.put("requiredMinHorsepower", 400);
+        body.put("requiredMaxHorsepower", 200);
 
         postBody(body)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.violations[0].field").value("minHorsepower"))
-                .andExpect(jsonPath("$.violations[0].message").value("must be at most maxHorsepower (200)"));
+                .andExpect(jsonPath("$.violations[0].field").value("requiredMinHorsepower"))
+                .andExpect(jsonPath("$.violations[0].message").value("must be at most requiredMaxHorsepower (200)"));
     }
 
     @Test
     void everyProblemIsReportedAtOnce() throws Exception {
         Map<String, Object> body = validBody();
         body.put("minPassengers", 0);
-        body.put("minMpg", -1);
-        body.put("minHorsepower", 400);
-        body.put("maxHorsepower", 200);
+        body.put("requiredMinMpg", -1);
+        body.put("requiredMinHorsepower", 400);
+        body.put("requiredMaxHorsepower", 200);
 
         postBody(body)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("The request has 3 problems."))
                 .andExpect(jsonPath("$.violations[0].field").value("minPassengers"))
-                .andExpect(jsonPath("$.violations[1].field").value("minMpg"))
-                .andExpect(jsonPath("$.violations[2].field").value("minHorsepower"));
+                .andExpect(jsonPath("$.violations[1].field").value("requiredMinMpg"))
+                .andExpect(jsonPath("$.violations[2].field").value("requiredMinHorsepower"));
     }
 
     // --- 400: shape (@Valid) ---
@@ -134,12 +134,12 @@ class ApiErrorHandlingTest {
     @Test
     void missingRequiredFieldIs400InTheSameFormat() throws Exception {
         Map<String, Object> body = validBody();
-        body.remove("budgetMin");
+        body.remove("budgetMax");
 
         postBody(body)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("Invalid request"))
-                .andExpect(jsonPath("$.violations[0].field").value("budgetMin"))
+                .andExpect(jsonPath("$.violations[0].field").value("budgetMax"))
                 .andExpect(jsonPath("$.violations[0].message").value("must not be null"));
     }
 

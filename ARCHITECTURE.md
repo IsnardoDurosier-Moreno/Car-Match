@@ -706,8 +706,10 @@ public class RecommendationController {
   a failure is `MethodArgumentNotValidException` (400). These check only the request's **shape**. The business rules
   (for example budget minimum at most maximum) are in `UserPreferences.build()`, the same for the API, `Main` and the
   tests, so they are written once (see "Validation rules").
-- `toUserPreferences` translates the API's names into the core's (`budgetMin` -> `preferredBudgetMin`, `minMpg` ->
-  `requiredMinMpg`, ...). Only 12 of the core's options are exposed today (Stage 6 item 4).
+- `toUserPreferences` copies every field to the `UserPreferences` builder under the same name: since Stage 6 item 4
+  the request uses the engine's names (`requiredMinMpg`, `preferredBudgetMin`, ...) and exposes all 19 options plus
+  `importance`, so no translation is needed. `spring.jackson.deserialization.fail-on-unknown-properties=true` makes an
+  unknown field a 400 instead of being ignored (a misspelt requirement would otherwise vanish silently).
 - `ResponseEntity` sets the status: `ok(...)` is 200; `getCar` answers 404 with an empty body when the repository has
   no such car (or the policy hides it).
 - The controller holds no logic of its own: translate, call the engine, translate back. That keeps every rule
@@ -789,14 +791,14 @@ not counted twice. A null criterion passed to `importance()` is a programming er
 
 ```json
 {"status": 400, "error": "Invalid preferences", "message": "The request has 1 problem.",
- "violations": [{"field": "budgetMin", "message": "must be at most budgetMax (30000)"}]}
+ "violations": [{"field": "preferredBudgetMin", "message": "must be at most budgetMax (30000)"}]}
 ```
 
 | Situation | Exception | Status | Body |
 |---|---|---|---|
 | required request field missing (shape) | `MethodArgumentNotValidException` (`@Valid`) | 400 | "Invalid request" + violations |
-| business rule broken (see "Validation rules") | `InvalidPreferencesException` | 400 | "Invalid preferences" + violations, with API field names |
-| unknown enum value, wrong type | `HttpMessageNotReadableException` (Jackson cause) | 400 | "Unreadable request" + the field, and the allowed values for an enum |
+| business rule broken (see "Validation rules") | `InvalidPreferencesException` | 400 | "Invalid preferences" + violations (the request's field names are the engine's) |
+| unknown enum value, wrong type, unknown field | `HttpMessageNotReadableException` (Jackson cause) | 400 | "Unreadable request" + the field, and the allowed values for an enum |
 | body is not JSON | `HttpMessageNotReadableException` | 400 | "The request body is not valid JSON." |
 | unknown car id | (none; `findById` is empty) | 404 | empty body for now (the controller is reworked in Stage 6) |
 | wrong method, content type, unknown path | Spring's own `ErrorResponse` exceptions | 405 / 415 / 404 | Spring's short reason |
@@ -808,9 +810,8 @@ not counted twice. A null criterion passed to `importance()` is a programming er
 - **Nothing internal leaks:** 5xx bodies are fixed sentences. The exception, its cause (e.g. the `SQLException`), and
   the stack trace are logged with SLF4J instead. `ApiErrorHandlingTest` asserts that a fake "connection refused:
   db-host:5432" is in the log and not in the response.
-- **API field names:** the core reports `UserPreferences` names; `ApiFieldNames` translates the four that differ in
-  the request (`preferredBudgetMin` -> `budgetMin`, `requiredMinHorsepower` -> `minHorsepower`,
-  `requiredMaxHorsepower` -> `maxHorsepower`, `requiredMinMpg` -> `minMpg`), in the field and inside messages.
+- **Field names:** the request uses the `UserPreferences` names (Stage 6 item 4), so a violation names the field the
+  client sent without any translation (`ApiFieldNames`, which translated four older names, was removed).
 - **The catch-all keeps Spring's statuses:** a plain `@ExceptionHandler(Exception.class)` would also catch Spring's
   405/415/404 exceptions and wrongly answer 500. They implement `ErrorResponse`, which carries their status, so the
   handler uses it.
