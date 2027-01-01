@@ -30,7 +30,7 @@ public class RecommendationController {
     @PostMapping("/recommendations")
     public ResponseEntity<RecommendationResponse> recommend(@Valid @RequestBody RecommendationRequest request) {
         UserPreferences prefs = toUserPreferences(request);
-        return ResponseEntity.ok(RecommendationResponse.from(engine.recommendWithExclusions(prefs)));
+        return ResponseEntity.ok(RecommendationResponse.from(engine.recommendWithExclusions(prefs), prefs));
     }
 
     @GetMapping("/cars/{id}")

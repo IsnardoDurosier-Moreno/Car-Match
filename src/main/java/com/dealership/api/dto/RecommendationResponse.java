@@ -10,12 +10,21 @@ import com.dealership.model.MpgSource;
 import com.dealership.model.Powertrain;
 import com.dealership.model.ShopperAssessment;
 import com.dealership.model.Transmission;
+import com.dealership.preference.Criterion;
+import com.dealership.preference.UserPreferences;
+import com.dealership.scoring.CriterionScore;
+import com.dealership.scoring.CriterionScore.Assessment;
+import com.dealership.scoring.ScoreBreakdown;
+import com.dealership.scoring.ScoringWeights;
 import com.dealership.service.RecommendationResult;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 public class RecommendationResponse {
 
@@ -36,23 +45,38 @@ public class RecommendationResponse {
         return exclusions;
     }
 
-    public static RecommendationResponse from(List<CarRecommendation> recommendations) {
-        return new RecommendationResponse(recommendations.stream().map(RecommendationItem::from).toList(), List.of());
-    }
-
-    public static RecommendationResponse from(RecommendationResult result) {
-        return new RecommendationResponse(result.recommendations().stream().map(RecommendationItem::from).toList(),
+    /**
+     * The response for one request. {@code prefs} gives each breakdown row the importance it was scored with (the
+     * user's rating, or the default when they gave none).
+     */
+    public static RecommendationResponse from(RecommendationResult result, UserPreferences prefs) {
+        return new RecommendationResponse(
+                result.recommendations().stream().map(rec -> RecommendationItem.from(rec, prefs)).toList(),
                 result.exclusions());
     }
 
+    /**
+     * One ranked car. Three figures (SCORING.md): {@code matchPercentage} is the <b>demonstrated</b> match (what
+     * the evidence shows; ranking uses it), {@code potentialMatch} the best case if every missing assessment turned
+     * out as favourable as possible (a possibility, not a prediction), and {@code coverage} the share of the user's
+     * weighted priorities that is assessed. All three are always sent; with coverage 100 the potential equals the
+     * match (owner, 2027-01-01: showing them only below 100% is for the frontend to decide).
+     */
     public static class RecommendationItem {
         private final int rank;
         private final double matchPercentage;
+        private final double potentialMatch;
+        private final double coverage;
+        private final List<CriterionDto> breakdown;
         private final CarDto car;
 
-        public RecommendationItem(int rank, double matchPercentage, CarDto car) {
+        public RecommendationItem(int rank, double matchPercentage, double potentialMatch, double coverage,
+                                  List<CriterionDto> breakdown, CarDto car) {
             this.rank = rank;
             this.matchPercentage = matchPercentage;
+            this.potentialMatch = potentialMatch;
+            this.coverage = coverage;
+            this.breakdown = List.copyOf(breakdown);
             this.car = car;
         }
 
@@ -64,12 +88,67 @@ public class RecommendationResponse {
             return matchPercentage;
         }
 
+        public double getPotentialMatch() {
+            return potentialMatch;
+        }
+
+        public double getCoverage() {
+            return coverage;
+        }
+
+        /** One row per criterion that was scored for this user, in Criterion order. */
+        public List<CriterionDto> getBreakdown() {
+            return breakdown;
+        }
+
         public CarDto getCar() {
             return car;
         }
 
-        static RecommendationItem from(CarRecommendation rec) {
-            return new RecommendationItem(rec.getRank(), rec.getMatchPercentage(), CarDto.from(rec.getCar()));
+        static RecommendationItem from(CarRecommendation rec, UserPreferences prefs) {
+            ScoreBreakdown b = rec.getBreakdown();
+            return new RecommendationItem(rec.getRank(), b.total(), b.potential(), b.coverage(),
+                    b.criteria().stream().map(score -> CriterionDto.from(score, prefs)).toList(),
+                    CarDto.from(rec.getCar()));
+        }
+    }
+
+    /**
+     * How one criterion counted for this car.
+     * <ul>
+     *   <li>{@code importance}: the 0-10 rating it was scored with (the user's, or the default); {@code weight}: its
+     *       share of the match, 0-1 (the weights add up to 1)</li>
+     *   <li>{@code assessment}: ASSESSED, PARTLY_ASSESSED or NOT_ASSESSED</li>
+     *   <li>{@code subScore}: 0-100, only when ASSESSED (a missing assessment is never a score)</li>
+     *   <li>{@code points}: what the evidence demonstrates (sub-score x weight); {@code potentialPoints}: the most it
+     *       could add once fully assessed</li>
+     * </ul>
+     * Numbers are rounded to 1 decimal, so the rows can differ from {@code matchPercentage} by a few tenths.
+     * <p>
+     * RELIABILITY and AFTERMARKET rows never carry a number (Stage 6 item 6): their sub-score would be the hidden
+     * score. They show only importance, weight and whether they are assessed.
+     */
+    public record CriterionDto(Criterion criterion, int importance, double weight, Assessment assessment,
+                               Double subScore, Double points, Double potentialPoints) {
+
+        /** The criteria whose sub-score is a human-reviewed score that shoppers never see. */
+        static final Set<Criterion> REVIEWED = EnumSet.of(Criterion.RELIABILITY, Criterion.AFTERMARKET);
+
+        static CriterionDto from(CriterionScore score, UserPreferences prefs) {
+            Criterion criterion = score.criterion();
+            int importance = prefs.getImportance().getOrDefault(criterion,
+                    ScoringWeights.DEFAULT_IMPORTANCE.get(criterion));
+            double weight = round(score.weight(), 3);
+            if (REVIEWED.contains(criterion)) {
+                return new CriterionDto(criterion, importance, weight, score.assessment(), null, null, null);
+            }
+            return new CriterionDto(criterion, importance, weight, score.assessment(),
+                    score.isAssessed() ? round(score.subScore(), 1) : null,
+                    round(score.contribution(), 1), round(score.potentialContribution(), 1));
+        }
+
+        private static double round(double value, int decimals) {
+            return BigDecimal.valueOf(value).setScale(decimals, RoundingMode.HALF_UP).doubleValue();
         }
     }
 

@@ -2,9 +2,9 @@
 
 ## Current status
 
-- **Stage:** 6 (REST API), in progress. Stages 0-5 complete.
-- **Branch:** `stage-6-request-preferences` (Stage 6 PR C: item 4). PR B (items 3 and 7) was merged as #31.
-- **Open in Stage 6:** items 5 and 6 (PRs D and E).
+- **Stage:** 6 (REST API) complete once PR E is merged. Stages 0-5 complete. Next: Stage 7 (users and saved data).
+- **Branch:** `stage-6-response-breakdown` (Stage 6 PR E: item 5). PR D (item 6) was merged as #33.
+- **Open in Stage 6:** none.
 
 ## Stage progress
 
@@ -18,7 +18,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 3 | JDBC | **100%** (8 of 8) |
 | 4 | Backend architecture | **100%** (9 of 9) |
 | 5 | Vehicle data import (ETL) | **100%** (17 of 17) |
-| 6 | REST API (Spring Boot) | **71%** (5 of 7) |
+| 6 | REST API (Spring Boot) | **100%** (7 of 7) |
 | 7 | Users and saved data | 0% |
 | 8 | Frontend | 0% |
 | 9 | Refinement | 0% |
@@ -120,7 +120,7 @@ PR D = item 6, PR E = item 5 (owner, 2027-01-01: item 6 first); each PR is plann
   and the database tests)
 - [x] 4. The request exposes importance weights and the required/preferred variants, validated, with MockMvc tests
   (owner: the engine's names; the budget minimum optional)
-- [ ] 5. The response adds the potential match, coverage and the per-criterion breakdown
+- [x] 5. The response adds the potential match, coverage and the per-criterion breakdown
 - [x] 6. Reliability and aftermarket for shoppers: the band description and notes from the published assessment,
   never the number (owner: hidden in the API, not only in the frontend)
 - [x] 7. Cleanups (the commented-out import in the controller)
@@ -1058,3 +1058,24 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
   The developer CLI (`Main`) and the explanation text still show "N/100"; neither reaches the API.
 - For item 5: the per-criterion breakdown must leave out the reliability and aftermarket points.
 - Docs: API.md (response, field table, breaking change), ARCHITECTURE.md (DTOs), SCORING.md (4.6).
+
+
+### 2027-01-01 (Stage 6 PR E; branch `stage-6-response-breakdown`: item 5)
+- PR #33 (item 6) was merged. Found while planning and told to the owner: since item 6, a client can still work out
+  a hidden score from `matchPercentage` (give only RELIABILITY any importance, or compare two requests). Owner's
+  decisions: accept and document it (A); always send the potential match and coverage, leaving "show only below 100%"
+  to the frontend (B); show the USE_CASE row's numbers even when it averages in aftermarket support (C);
+  explanations (which print "N/100") stay out of the API.
+- Each recommendation gains `potentialMatch`, `coverage` and `breakdown` (one row per scored criterion, in Criterion
+  order: importance, weight, assessment, sub-score only when ASSESSED, points and potential points). RELIABILITY and
+  AFTERMARKET rows never carry a number. Numbers rounded to 1 decimal (weights 3). Additive: nothing removed.
+- `RecommendationResponse.from(result, prefs)`: the importance comes from the preferences.
+- Tests: `ResponseBreakdownApiTest` (rows and order, applicability, importance and default, weight 0 kept, weights
+  add up to 1, coverage 100 and potential = match when complete, coverage 80 and potential + 20 with both reviewed
+  scores missing, points add up, reviewed rows without numbers and no score in the JSON, a partly assessed use case).
+  `mvn -q -B clean test`: 621 tests, 0 failures, 0 errors, 0 skipped.
+- Mutation checks: 9 (reviewed rows with numbers, the aftermarket row alone, potential, coverage, importance, a
+  partly assessed sub-score, points as best case, weight-0 rows dropped, weight as a percentage), each caught; file
+  restored.
+- Docs: API.md (real example for `c001`, field table, what "never sent" covers), ARCHITECTURE.md (DTOs).
+- **Stage 6 complete (7 of 7).**

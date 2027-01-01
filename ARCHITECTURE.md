@@ -735,9 +735,12 @@ public class RecommendationController {
   `car_specs` points to (`assessments.band`, `research_areas.shopper_note`, `assessment_notes`). A car without a
   published assessment, such as every demo fixture, gets `null`: leaving a field out of the DTO is the only way to be
   sure no client sees it. `ShopperAssessmentApiTest` checks that no score appears anywhere in either endpoint's JSON.
-- Known gap: the response has only `rank`, `matchPercentage` (the demonstrated match) and `car`, not the potential
-  match, coverage or breakdown the engine computes (item 5). The breakdown must leave out the reliability and
-  aftermarket points, which would reveal the hidden numbers.
+- **The match in detail** (item 5): `RecommendationItem.from` copies `ScoreBreakdown`'s three figures
+  (`matchPercentage` = `total()`, `potentialMatch`, `coverage`) and one `CriterionDto` per scored criterion. The
+  importance comes from the request's `UserPreferences` (the user's rating, or `ScoringWeights.DEFAULT_IMPORTANCE`),
+  which is why `RecommendationResponse.from` takes the preferences as well as the result. Rows for RELIABILITY and
+  AFTERMARKET (`CriterionDto.REVIEWED`) keep their status but no numbers. The hidden scores can still be worked out
+  from the match by a client that chooses the weights; the owner accepted that (API.md).
 
 ### Errors
 
