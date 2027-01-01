@@ -112,7 +112,7 @@ Rubric version 1 (approved 2026-12-30; added to Stage 5 by the owner; each PR au
 
 ### Stage 6 checklist
 Approved by the owner on 2027-01-01. Work order: PR A = items 1-2 (docs), PR B = items 3 and 7, PR C = item 4,
-PR D = item 5, PR E = item 6; each PR is planned and authorized separately.
+PR D = item 6, PR E = item 5 (owner, 2027-01-01: item 6 first); each PR is planned and authorized separately.
 - [x] 1. Walkthrough of the existing Spring code: dependency injection, `@Bean`, controllers, DTOs, MockMvc tests
   (ARCHITECTURE.md, "Spring layer walkthrough")
 - [x] 2. API reference: endpoints, request and response fields, error format (`API.md`)
@@ -121,7 +121,7 @@ PR D = item 5, PR E = item 6; each PR is planned and authorized separately.
 - [x] 4. The request exposes importance weights and the required/preferred variants, validated, with MockMvc tests
   (owner: the engine's names; the budget minimum optional)
 - [ ] 5. The response adds the potential match, coverage and the per-criterion breakdown
-- [ ] 6. Reliability and aftermarket for shoppers: the band description and notes from the published assessment,
+- [x] 6. Reliability and aftermarket for shoppers: the band description and notes from the published assessment,
   never the number (owner: hidden in the API, not only in the frontend)
 - [x] 7. Cleanups (the commented-out import in the controller)
 
@@ -1031,3 +1031,30 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
 - Mutation checks: 8 (three field mappings, importance mapping, null rating, unknown fields refused and named, budget
   minimum optional), each caught; files restored.
 - Docs: API.md (request fields, example, the breaking change, errors), ARCHITECTURE.md (walkthrough, errors).
+
+### 2027-01-01 (Stage 6 PR D; branch `stage-6-shopper-assessments`: item 6)
+- PR #32 (item 4) was merged. The owner chose to do item 6 before item 5, and decided: demo fixtures (scores but no
+  published assessment) show `null`, never a band derived from their number; a published assessment without notes
+  sends an empty list.
+- **Breaking:** `reliabilityScore` and `aftermarketSupport` removed from the API's `car` (both endpoints). New
+  `reliability` and `aftermarket`: `{description, notes}` from the published assessment, or `null`. The band's range
+  ("75-89") is not sent either. The scores stay in `Car` and still rank the cars.
+- `ReliabilityBand` and `AftermarketBand` (the CURATION.md band descriptions; a test compares them word for word);
+  `ShopperAssessment` (description + immutable notes); `Car` gains both, refused without the published score.
+- `JdbcCarRepository` joins the two assessments `car_specs` points to and reads their notes in a fixed order: area or
+  category notes in rubric order (`assessment_areas`), then "worth knowing" notes in the order written. `CarRowMapper`
+  refuses a published assessment without a band (the database already prevents it). No schema change.
+- `FuelEconomyUpgradeTest` now migrates to the latest version before reading through the repository (it read a V5
+  database with the current query, which needs V6's `assessments.band`).
+- Tests: `ShopperAssessmentTest` (wording, bands match V6, notes, the `Car` rule), `ShopperAssessmentApiTest` (words
+  and notes, empty list, `null` for fixtures, no score or band anywhere in either endpoint's JSON, the hidden scores
+  still rank), `ShopperAssessmentReadTest` (`_test` database: note order, empty notes, unpublished, replacement, every
+  read path). `mvn -q -B clean test`: 614 tests, 0 failures, 0 errors, 0 skipped.
+- Mutation checks: 11 (score exposed, dimensions swapped, empty notes as null, note grouping, rubric order,
+  worth-knowing notes dropped, wrong join, wrong wording table, wording edited, words without a score, words for a
+  fixture), each caught; files restored. The first run missed "empty notes as null" (`exists()` accepts null); the
+  test now checks for an array.
+- Not covered: the mapper's refusal of a published assessment without a band (needs the database's guards bypassed).
+  The developer CLI (`Main`) and the explanation text still show "N/100"; neither reaches the API.
+- For item 5: the per-criterion breakdown must leave out the reliability and aftermarket points.
+- Docs: API.md (response, field table, breaking change), ARCHITECTURE.md (DTOs), SCORING.md (4.6).

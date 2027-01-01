@@ -175,6 +175,7 @@ Each use case's own score is the plain average of its components (section 5).
 
 ### 4.6 RELIABILITY
 The car's `reliabilityScore` (1–100), unchanged. Reliability counts **only** here, not inside any use-case score.
+The score ranks cars but never leaves the engine: the API shows the band description and notes instead (API.md).
 If the car has no approved score (NULL), RELIABILITY is **not assessed**: it keeps its weight, has no sub-score,
 adds no demonstrated points, and could add up to 100 × weight (section 6.1).
 

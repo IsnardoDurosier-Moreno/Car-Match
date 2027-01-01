@@ -74,7 +74,15 @@ public class JdbcCarRepository implements CarRepository {
                 fs.source_stated_date AS fe_source_stated_date,
                 fs.retrieved_at AS fe_retrieved_at,
                 fs.snapshot_at AS fe_snapshot_at,
-                array_to_string(fuel_economy_problems(c.id), '; ') AS fe_problems
+                array_to_string(fuel_economy_problems(c.id), '; ') AS fe_problems,
+                cs.reliability_assessment_id,
+                rel.band AS reliability_band,
+            """ + shopperNotes("cs.reliability_assessment_id") + """
+                    AS reliability_notes,
+                cs.aftermarket_assessment_id,
+                aft.band AS aftermarket_band,
+            """ + shopperNotes("cs.aftermarket_assessment_id") + """
+                    AS aftermarket_notes
             FROM configurations c
             JOIN trims t        ON c.trim_id = t.id
             JOIN model_years my ON t.model_year_id = my.id
@@ -88,7 +96,28 @@ public class JdbcCarRepository implements CarRepository {
             LEFT JOIN fuel_economy_source_years fy ON fy.source_id = fr.source_id AND fy.model_year = fr.model_year
             LEFT JOIN fuel_economy_values fvc      ON fvc.record_id = fr.id AND fvc.measure = 'GASOLINE_MPG'
                                                   AND fvc.cycle = 'COMBINED'
+            LEFT JOIN assessments rel              ON rel.id = cs.reliability_assessment_id
+            LEFT JOIN assessments aft              ON aft.id = cs.aftermarket_assessment_id
             """;
+
+    /**
+     * The shopper notes of the published assessment in {@code assessmentColumn}, as a text array in a fixed order:
+     * the areas' or categories' notes in rubric order ({@code assessment_areas}), then the "worth knowing" body, rust
+     * and paint notes in the order they were written. An empty array when there are none; NULL without an assessment.
+     */
+    private static String shopperNotes(String assessmentColumn) {
+        return """
+                    CASE WHEN %1$s IS NOT NULL THEN ARRAY(
+                        SELECT n.note FROM (
+                            SELECT ra.shopper_note AS note, 1 AS part,
+                                   array_position(assessment_areas(ra.dimension), ra.area::text) AS position
+                            FROM research_areas ra
+                            WHERE ra.assessment_id = %1$s AND ra.shopper_note IS NOT NULL
+                            UNION ALL
+                            SELECT an.note, 2, an.id FROM assessment_notes an WHERE an.assessment_id = %1$s
+                        ) n ORDER BY n.part, n.position) END
+                """.formatted(assessmentColumn);
+    }
 
     // Ordered by public id, the same order as the in-memory repository (see CarRepository.findAll).
     // COLLATE "C" sorts by raw character codes, like Java's String.compareTo; the database's default

@@ -53,7 +53,9 @@ class RecommendationControllerTest {
                 .andExpect(jsonPath("$.recommendations[0].matchPercentage").isNumber())
                 .andExpect(jsonPath("$.recommendations[0].car.make").exists())
                 .andExpect(jsonPath("$.recommendations[0].car.horsepower").isNumber())
-                .andExpect(jsonPath("$.recommendations[0].car.reliabilityScore").isNumber());
+                .andExpect(jsonPath("$.recommendations[0].car.reliabilityScore").doesNotExist())
+                // The demo fixtures have scores but no published assessments (Stage 6 item 6).
+                .andExpect(jsonPath("$.recommendations[0].car.reliability").value(org.hamcrest.Matchers.nullValue()));
     }
 
     @Test

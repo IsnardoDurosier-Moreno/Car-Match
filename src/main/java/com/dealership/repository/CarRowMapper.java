@@ -5,13 +5,17 @@ import com.dealership.model.Car;
 import com.dealership.model.Drivetrain;
 import com.dealership.model.FuelEconomyProvenance;
 import com.dealership.model.Powertrain;
+import com.dealership.model.ShopperAssessment;
 import com.dealership.model.Transmission;
 
 import java.math.BigDecimal;
+import java.sql.Array;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.function.BiFunction;
 
 public class CarRowMapper {
 
@@ -53,7 +57,36 @@ public class CarRowMapper {
                 rs.getInt("seating_capacity"),
                 powertrain == null ? null : Powertrain.valueOf(powertrain),
                 wholeNumber(rs.getBigDecimal("mpg_combined_official"), publicId),
-                provenance(rs));
+                provenance(rs),
+                forShoppers(rs, "reliability", publicId, ShopperAssessment::reliability),
+                forShoppers(rs, "aftermarket", publicId, ShopperAssessment::aftermarket));
+    }
+
+    /**
+     * The band description and notes of the published assessment in {@code <prefix>_assessment_id}; null when the
+     * score does not come from one (not assessed, or fixture data).
+     *
+     * @throws RepositoryException if the published assessment has no band: the database refuses to submit one
+     *                             without a band (V6), so its guards were bypassed; never shown without its words
+     */
+    private static ShopperAssessment forShoppers(ResultSet rs, String prefix, String publicId,
+                                                 BiFunction<Integer, List<String>, ShopperAssessment> make)
+            throws SQLException {
+        Integer assessmentId = rs.getObject(prefix + "_assessment_id", Integer.class);
+        if (assessmentId == null) {
+            return null;
+        }
+        Integer band = rs.getObject(prefix + "_band", Integer.class);
+        if (band == null) {
+            throw new RepositoryException("Refusing to read car " + publicId + ": its published " + prefix
+                    + " assessment " + assessmentId + " has no band", null);
+        }
+        Array notes = rs.getArray(prefix + "_notes");
+        try {
+            return make.apply(band, List.of((String[]) notes.getArray()));
+        } finally {
+            notes.free();
+        }
     }
 
     /** Exact: a label figure with a fraction is refused, never rounded (the database also refuses to store one). */

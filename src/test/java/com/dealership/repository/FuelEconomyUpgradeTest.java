@@ -73,6 +73,8 @@ class FuelEconomyUpgradeTest {
         assertEquals(List.of("132/132"), rows("SELECT cs.mpg_city || '/' || cs.mpg_highway FROM car_specs cs "
                 + "JOIN configurations c ON c.id = cs.configuration_id WHERE c.public_id = 'c039'"));
 
+        // The repository reads the current schema (the app validates it at start-up), so the later migrations first.
+        migrateTo("latest");
         List<Car> cars = new JdbcCarRepository(db).findAll();
         assertEquals(44, cars.size());
         assertTrue(cars.stream().allMatch(car -> car.getMpgSource() == MpgSource.FIXTURE

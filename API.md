@@ -93,8 +93,9 @@ the only fixture without MPG (the Tesla) is hidden by dealership policy.
         "mpgSource": "FIXTURE",
         "powertrain": null,
         "fuelEconomySource": null,
-        "reliabilityScore": 88, "drivetrain": "FWD", "engineCylinders": 4, "transmission": "CVT",
-        "aftermarketSupport": 72
+        "drivetrain": "FWD", "engineCylinders": 4, "transmission": "CVT",
+        "reliability": null,
+        "aftermarket": null
       }
     }
   ],
@@ -124,6 +125,23 @@ A car whose fuel economy comes from a selected, owner-approved EPA source record
 Here city 30 and highway 38 average to 34, while EPA's official combined figure is 33: the two are different
 numbers and are never interchangeable.
 
+A car with published assessments (made-up notes) shows their words instead of `null`:
+
+```json
+"reliability": {
+  "description": "minor recurring issues with well-understood, inexpensive fixes",
+  "notes": ["The water pump can fail early; check it has been replaced.", "Rust on the rear arches is reported."]
+},
+"aftermarket": {
+  "description": "solid choice in some categories; parts and help findable with effort",
+  "notes": []
+}
+```
+
+> **Breaking change (Stage 6 item 6, 2027-01-01).** `reliabilityScore` and `aftermarketSupport` were removed. The
+> numbers still rank the cars, but the API never sends them (owner decision: shoppers never see the number, hidden in
+> the API itself, not only in a frontend). Use `reliability` and `aftermarket` instead.
+
 | Field | Meaning |
 |---|---|
 | `mpgAverage` | The calculated average of the city and highway MPG ratings, `(city + highway) / 2` in whole numbers. This is what scoring, `requiredMinMpg` and `preferredMinMpg` use, and what explanations call "N mpg (average of city and highway ratings)". `null` when gasoline MPG is not assessed (never 0). |
@@ -131,6 +149,7 @@ numbers and are never interchangeable.
 | `mpgSource` | `SOURCE_RECORD` (copied from an approved record), `FIXTURE` (made-up demo or test data), or `null` (no MPG). |
 | `powertrain` | `GASOLINE`, `CONVENTIONAL_HYBRID`, `BEV` or `PHEV` from the selected source record; `null` = not verified. |
 | `fuelEconomySource` | Where the figures come from: source kind, value kind (`AS_PUBLISHED`, or `ORIGINAL_STICKER` for EPA Trends), the model year's status (`FINAL`, `PRELIMINARY`, `NOT_STATED`), the source's stated date, retrieval time and archive snapshot time. `null` without a source record. |
+| `reliability`, `aftermarket` | What the published assessment says, in words: `description` is the description of the band the reviewer chose (CURATION.md, rubric version 1); `notes` are the reviewer's one-line notes worth mentioning, in a fixed order (areas or categories in rubric order, then "worth knowing" body, rust or paint notes), and an **empty list** when there are none. `null` when the car has no published assessment, which includes **every demo fixture car**: their scores are made up, and no reviewer chose a band for them. Neither the score nor the band's range is ever sent. |
 | `exclusions` | Cars left out for a stated reason, today only `FUEL_ECONOMY_NOT_VERIFIED`: `requiredMinMpg` is set and the car meets every other requirement, but its verified gasoline MPG is unavailable. Cars hidden by dealership policy are never listed. |
 
 > **Breaking change (V5, PR A).** `mpgCombined` used to be a whole number holding the calculated city/highway
@@ -171,6 +190,5 @@ Details of each case: ARCHITECTURE.md, "Errors and status codes".
 
 - ~~Item 4: the request gains importance weights and required/preferred variants.~~ Done (see the breaking change above).
 - Item 5: each recommendation gains the potential match, coverage and the per-criterion breakdown.
-- Item 6 (**breaking**): `reliabilityScore` and `aftermarketSupport` stop being numbers in the shopper-facing
-  response. Shoppers see the band description and one-line notes from the published assessment instead, never the
-  number (owner decision, 2026-12-30). Clients must not rely on these two numbers.
+- ~~Item 6 (**breaking**): `reliabilityScore` and `aftermarketSupport` stop being numbers.~~ Done (see the breaking
+  change under Response).
