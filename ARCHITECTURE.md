@@ -681,8 +681,10 @@ and shares with everything that asks for that type (a singleton):
   setting is missing.
 - Spring decides the **order**: `recommendationEngine` needs a `CarRepository`, so `carRepository` is built first. A
   missing bean, or two beans of one type with no way to choose, stops start-up with an error naming them.
-- Known issue (Stage 6 item 3): the datasource password falls back to `postgres` when `DB_PASSWORD` isn't set, both
-  in `application.properties` and in `AppConfig`'s `@Value` default. The app should refuse to start instead.
+- **No default password** (Stage 6 item 3): `application.properties` reads `${DB_PASSWORD:}` (empty when missing),
+  and in JDBC mode `AppConfig` refuses to start on an empty password (`DatabaseConfig.requirePassword`). The commands
+  (`DatabaseConfig.fromEnvironment`) and the test helper (`TestDatabase`) refuse the same way. A missing secret stops
+  the program with a clear message instead of trying a well-known password. In-memory mode needs none.
 
 ### The controller
 
@@ -751,9 +753,11 @@ The four API test classes (29 tests) use `@WebMvcTest(RecommendationController.c
   Tesla, unknown enum values, the 503 that never leaks "db-host:5432", and the fuel-economy fields.
 - Because `AppConfig` isn't loaded, each test class supplies its own beans: three build them in a nested
   `@TestConfiguration` ("mirrors AppConfig's wiring"), and `ApiErrorHandlingTest` uses `@MockBean` (Mockito mocks it
-  programs to throw, for the 500 and 503 cases). So `AppConfig` itself is not tested by any Spring test: if its wiring changed (for
-  example dropping the `ExcludedMakesCarRepository` wrapper), these tests would still pass. A `@SpringBootTest` that
-  loads the real configuration would close that gap (to plan with item 3).
+  programs to throw, for the 500 and 503 cases). The slices alone would not notice a change to `AppConfig` (for
+  example dropping the `ExcludedMakesCarRepository` wrapper), so `AppConfigTest` loads the **real** configuration:
+  `@SpringBootTest` plus `@AutoConfigureMockMvc` runs the whole app in memory (the Tesla is hidden, a recommendation
+  works), and an `ApplicationContextRunner` loads `AppConfig` alone in JDBC mode (refused without a password; with
+  one, it reads the `_test` database through the policy).
 - Slices are fast (no database) and isolate the web layer. The engine's rules are already tested in plain JUnit; the
   MockMvc tests check only what HTTP adds: paths, statuses, JSON names, and error bodies.
 

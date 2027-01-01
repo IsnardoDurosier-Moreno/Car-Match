@@ -9,7 +9,8 @@ mvn spring-boot:run
 
 It listens on `http://localhost:8080`. By default it uses the in-memory demo fixtures; `REPOSITORY_TYPE=jdbc` reads
 PostgreSQL (`car_dealership_demo` unless `DB_URL` names another database; see README, "JDBC Mode"). In JDBC mode it
-refuses to start if the database schema isn't at the latest migration or its catalogue kind isn't set.
+refuses to start if `DB_PASSWORD` isn't set (there is no default password), if the database schema isn't at the
+latest migration, or if its catalogue kind isn't set.
 
 | Method and path | Does | Success | Other statuses |
 |---|---|---|---|

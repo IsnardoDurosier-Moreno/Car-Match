@@ -16,7 +16,7 @@ import java.sql.Statement;
  * A throwaway PostgreSQL database for tests, {@value #NAME}, shared by all database tests in one run.
  * <p>
  * Connection settings come from the same environment variables as the app (DB_URL, DB_USER, DB_PASSWORD,
- * with the same defaults). The database named in DB_URL is never touched: on first use this class drops
+ * with the same defaults; DB_PASSWORD has none, and without it this fails instead of skipping). The database named in DB_URL is never touched: on first use this class drops
  * and recreates {@value #NAME}, builds its schema with the real migrations (the same files and the same Flyway
  * settings as {@code DatabaseMain migrate}), marks it a TEST catalogue, and loads the seed data into it. If no server is reachable,
  * {@link #skipReason()} explains why and tests should skip themselves.
@@ -132,7 +132,11 @@ public final class TestDatabase {
     private static void create() throws SQLException, IOException {
         String appUrl = env("DB_URL", "jdbc:postgresql://localhost:5432/car_dealership");
         user = env("DB_USER", "postgres");
-        password = env("DB_PASSWORD", "postgres");
+        password = System.getenv("DB_PASSWORD");
+        if (password == null || password.isBlank()) {
+            // No default password, as in the app: fail loudly rather than try a well-known one or skip silently.
+            throw new IllegalStateException("DB_PASSWORD is not set: set it to run the database tests (README, Tests)");
+        }
 
         // Same server, different database: swap the last path segment of the JDBC URL.
         String serverUrl = appUrl.replaceAll("/[^/?]*(\\?.*)?$", "/");

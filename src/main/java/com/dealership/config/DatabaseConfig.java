@@ -5,10 +5,11 @@ import com.zaxxer.hikari.HikariDataSource;
 import org.postgresql.ds.PGSimpleDataSource;
 
 import javax.sql.DataSource;
+import java.util.function.Function;
 
 /**
  * A connection pool for one database. DB_URL, DB_USER and DB_PASSWORD come from the environment; when DB_URL is set
- * it always wins. Without it, each program has its own default database (decision D6):
+ * it always wins. DB_PASSWORD is required: there is no default password ({@link #fromEnvironment(String)}). Without it, each program has its own default database (decision D6):
  * <ul>
  *   <li>{@link #DatabaseConfig()}: the real catalogue, {@value #REAL_DATABASE}. Used by the import and publishing
  *       commands and DatabaseMain.</li>
@@ -93,16 +94,38 @@ public class DatabaseConfig {
         return dataSource;
     }
 
-    /** DB_URL if set, otherwise the named database on the local server; DB_USER and DB_PASSWORD as usual. */
+    /**
+     * DB_URL if set, otherwise the named database on the local server; DB_USER (default postgres). DB_PASSWORD has no
+     * default: without it this refuses (a missing secret stops the program instead of trying a well-known password).
+     *
+     * @throws IllegalStateException if DB_PASSWORD is not set or blank
+     */
     public static DbSettings fromEnvironment(String defaultDatabase) {
-        String url = getenv("DB_URL", SERVER + defaultDatabase);
-        String user = getenv("DB_USER", "postgres");
-        String password = getenv("DB_PASSWORD", "postgres");
+        return fromEnvironment(defaultDatabase, System::getenv);
+    }
+
+    /** As {@link #fromEnvironment(String)}, reading the variables from {@code env} (tests). */
+    static DbSettings fromEnvironment(String defaultDatabase, Function<String, String> env) {
+        String url = getenv(env, "DB_URL", SERVER + defaultDatabase);
+        String user = getenv(env, "DB_USER", "postgres");
+        String password = requirePassword(env.apply("DB_PASSWORD"), "the commands need it to connect to the database");
         return new DbSettings(url, user, password);
     }
 
-    private static String getenv(String key, String defaultValue) {
-        String value = System.getenv(key);
+    /**
+     * The password itself, or a refusal naming what needs it. Shared by the commands and the Spring app.
+     *
+     * @throws IllegalStateException if {@code password} is null or blank
+     */
+    public static String requirePassword(String password, String needs) {
+        if (password == null || password.isBlank()) {
+            throw new IllegalStateException("DB_PASSWORD is not set; " + needs);
+        }
+        return password;
+    }
+
+    private static String getenv(Function<String, String> env, String key, String defaultValue) {
+        String value = env.apply(key);
         return value != null && !value.isBlank() ? value : defaultValue;
     }
 

@@ -24,9 +24,11 @@ public class AppConfig {
             @Value("${dealership.repository.type:inmemory}") String repositoryType,
             @Value("${spring.datasource.url:jdbc:postgresql://localhost:5432/car_dealership_demo}") String jdbcUrl,
             @Value("${spring.datasource.username:postgres}") String username,
-            @Value("${spring.datasource.password:postgres}") String password) {
+            @Value("${spring.datasource.password:}") String password) {
+        // No default password: in JDBC mode a missing DB_PASSWORD stops start-up (the in-memory mode needs none).
         CarRepository source = "jdbc".equalsIgnoreCase(repositoryType)
-                ? new JdbcCarRepository(checkedDataSource(jdbcUrl, username, password))
+                ? new JdbcCarRepository(checkedDataSource(jdbcUrl, username, DatabaseConfig.requirePassword(password,
+                        "the app needs it to connect to the database (REPOSITORY_TYPE=jdbc)")))
                 : new InMemoryCarRepository();
         // Dealership policy applies to every car the app can return, whatever the data source.
         return new ExcludedMakesCarRepository(source, DealershipPolicy.EXCLUDED_MAKES);

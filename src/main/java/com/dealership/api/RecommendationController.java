@@ -2,7 +2,6 @@ package com.dealership.api;
 
 import com.dealership.api.dto.RecommendationRequest;
 import com.dealership.api.dto.RecommendationResponse;
-//import com.dealership.model.Car;
 import com.dealership.preference.UserPreferences;
 import com.dealership.repository.CarRepository;
 import com.dealership.service.RecommendationEngine;
