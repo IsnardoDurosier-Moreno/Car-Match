@@ -225,7 +225,9 @@ DRAFT --submit--> PROPOSED --owner--> APPROVED --owner--> SUPERSEDED (by a publi
 
 - A score in the catalogue always matches an APPROVED assessment that covers its configuration; the database refuses anything else.
 
-- **Consistency check:** lists every published score that no longer matches its record (for example, the catalogue's engine for a configuration changed after the approval), every score without an assessment outside the demo, and every approved assessment not published for a configuration it covers. Today all three are reported as problems and the check fails. Owner decision (2026-12-30): split the output into **Problems** (a wrong or unsupported score; the check fails) and **Waiting to publish** (approved, not yet published; listed, the check doesn't fail). Built in Stage 5, item 17.
+- **Consistency check** (`PublishAssessmentMain check`, since V7) prints two sections:
+  - **Problems** (the check fails, exit 1): a score a shopper could see that is wrong or unsupported. That is a published score that no longer matches its record (for example, the catalogue's engine for a configuration changed after the approval), or a score without an assessment outside the demo.
+  - **Waiting to publish** (listed; the check doesn't fail): an approved assessment a covered configuration doesn't show yet, because it was never published there or an earlier approved score is still showing. If it can't be published as it stands (the catalogue changed after the approval), the line says why; revise or withdraw it (owner, 2026-12-31).
 
 ## Fuel economy: claims, mappings and selection (V5)
 
@@ -261,6 +263,6 @@ research (AI-assisted, outside the app) -> sql/record_assessment.sql (DRAFT, the
         -> PublishAssessmentMain publish | withdraw | check -> catalogue score
 ```
 
-- **Now (Stage 5):** the tables and rules are migrations `V3__assessment_records.sql`, `V4__assessment_publishing.sql` and `V6__rubric_version_1.sql` (see [ARCHITECTURE.md](ARCHITECTURE.md)). The psql templates record research and the owner's decision; `PublishAssessmentMain` publishes, withdraws, and runs the consistency check. The database enforces every rule, whoever writes. No dashboard, no automated research.
+- **Now (Stage 5):** the tables and rules are migrations `V3__assessment_records.sql`, `V4__assessment_publishing.sql`, `V6__rubric_version_1.sql` and `V7__check_split.sql` (see [ARCHITECTURE.md](ARCHITECTURE.md)). The psql templates record research and the owner's decision; `PublishAssessmentMain` publishes, withdraws, and runs the consistency check. The database enforces every rule, whoever writes. No dashboard, no automated research.
 
 - **Later:** an automated research assistant that only uses sources whose terms allow it, and an admin page for reviewing proposals (with Stage 7's users and Stage 8's frontend). Both are out of scope for Stage 5.

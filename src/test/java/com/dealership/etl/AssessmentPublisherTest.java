@@ -261,12 +261,11 @@ class AssessmentPublisherTest {
     // --- Consistency check ---
 
     @Test
-    void theCheckFindsStaleMismatchedAndUnpublishedScores() throws Exception {
+    void theCheckFindsStaleAndMismatchedScores() throws Exception {
         int published = approved(db, "RELIABILITY", 82, SPORT, HATCH);
         publisher.publish(published, OWNER_NAME);
         int waiting = approved(db, "AFTERMARKET", 64, SPORT);
-        assertEquals(List.of(SPORT + " AFTERMARKET: assessment " + waiting + " is approved but not published here"),
-                publisher.checkPublishedScores().stream().map(Object::toString).toList());
+        assertEquals(List.of(), publisher.checkPublishedScores(), "an unpublished approval is not a problem");
         publisher.publish(waiting, OWNER_NAME);
 
         // The catalogue changes after publishing: the hatchback's engine turns out to be unknown.
@@ -283,6 +282,63 @@ class AssessmentPublisherTest {
                                 + " has an unknown engine, not the specified engine",
                         SPORT + " AFTERMARKET: score 99, but assessment " + waiting + " says 64"),
                 publisher.checkPublishedScores().stream().map(Object::toString).toList());
+    }
+
+    @Test
+    void anApprovalNotYetPublishedIsWaitingNotAProblem() throws Exception {
+        int waiting = approved(db, "AFTERMARKET", 64, SPORT);
+
+        assertEquals(List.of(), publisher.checkPublishedScores());
+        assertEquals(List.of(new AssessmentPublisher.Waiting(SPORT, "AFTERMARKET", waiting,
+                        "assessment " + waiting + " is approved but not published here")),
+                publisher.waitingToPublish());
+
+        publisher.publish(waiting, OWNER_NAME);
+        assertEquals(List.of(), publisher.waitingToPublish(), "published: nothing waiting");
+    }
+
+    @Test
+    void aReplacementApprovedOverAnOlderPublishedScoreIsWaitingUntilPublished() throws Exception {
+        int original = approved(db, "RELIABILITY", 82, SPORT, HATCH);
+        publisher.publish(original, OWNER_NAME);
+        int replacement = approved(db, "RELIABILITY", 60, SPORT, HATCH);
+
+        assertEquals(List.of(), publisher.checkPublishedScores(), "the older approved score is still right to show");
+        assertEquals(List.of(HATCH + " RELIABILITY: assessment " + replacement + " is approved but not published here",
+                        SPORT + " RELIABILITY: assessment " + replacement + " is approved but not published here"),
+                publisher.waitingToPublish().stream().map(Object::toString).toList());
+
+        publisher.publish(replacement, OWNER_NAME);
+        assertEquals(List.of(), publisher.waitingToPublish());
+        assertEquals(List.of(), publisher.checkPublishedScores());
+    }
+
+    @Test
+    void aWaitingApprovalThatCantBePublishedSaysWhy() throws Exception {
+        int waiting = approved(db, "RELIABILITY", 82, SPORT, HATCH);
+        // The catalogue changes after the approval: the hatchback's engine turns out to be unknown.
+        execute(db, "UPDATE configurations SET engine_id = NULL WHERE public_id = '" + HATCH + "'");
+
+        String reason = "assessment " + waiting + " is approved but not published here; it can't be published as it"
+                + " stands: configuration " + HATCH + " has an unknown engine, not the specified engine";
+        assertEquals(List.of(HATCH + " RELIABILITY: " + reason, SPORT + " RELIABILITY: " + reason),
+                publisher.waitingToPublish().stream().map(Object::toString).toList());
+        assertEquals(List.of(), publisher.checkPublishedScores(), "nothing wrong is shown, so still not a problem");
+    }
+
+    @Test
+    void problemsAndWaitingAreReportedTogether() throws Exception {
+        int published = approved(db, "RELIABILITY", 82, SPORT);
+        publisher.publish(published, OWNER_NAME);
+        int waiting = approved(db, "AFTERMARKET", 64, HATCH);
+        transaction(db, "SELECT set_config('session_replication_role', 'replica', true)",
+                "UPDATE car_specs SET reliability_score = 99 WHERE configuration_id = "
+                        + "(SELECT id FROM configurations WHERE public_id = '" + SPORT + "')");
+
+        assertEquals(List.of(SPORT + " RELIABILITY: score 99, but assessment " + published + " says 82"),
+                publisher.checkPublishedScores().stream().map(Object::toString).toList());
+        assertEquals(List.of(HATCH + " AFTERMARKET: assessment " + waiting + " is approved but not published here"),
+                publisher.waitingToPublish().stream().map(Object::toString).toList());
     }
 
     // --- Catalogue kind ---

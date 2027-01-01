@@ -3,9 +3,8 @@
 ## Current status
 
 - **Stage:** 5 (Vehicle data import), in progress. Stages 0-4 complete.
-- **Branch:** `stage-5-v6-rubric-v1` (item 16: V6, the database enforces rubric version 1). Items 8 and 11 were
-  merged as #26.
-- **Open in Stage 5:** item 1 (fueleconomy.gov still answers 503), item 17 (the consistency check split).
+- **Branch:** `stage-5-check-split` (item 17: V7, the consistency check split). Item 16 (V6) was merged as #27.
+- **Open in Stage 5:** item 1 (fueleconomy.gov still answers 503).
 
 ## Stage progress
 
@@ -18,7 +17,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 2 | SQL and database design | **100%** (10 of 10) |
 | 3 | JDBC | **100%** (8 of 8) |
 | 4 | Backend architecture | **100%** (9 of 9) |
-| 5 | Vehicle data import (ETL) | **88%** (15 of 17) |
+| 5 | Vehicle data import (ETL) | **94%** (16 of 17) |
 | 6 | REST API (Spring Boot) | 0% |
 | 7 | Users and saved data | 0% |
 | 8 | Frontend | 0% |
@@ -110,7 +109,7 @@ Rubric version 1 (approved 2026-12-30; added to Stage 5 by the owner; each PR au
   aftermarket assessment; scores per area and category; final score calculated in PostgreSQL with decimals; both
   powertrain codes required; same-codes evidence DIRECT; every area assessed and scored before submission; 90+ needs
   HIGH)
-- [ ] 17. Consistency check split: "Problems" (fail) and "Waiting to publish" (listed, doesn't fail)
+- [x] 17. Consistency check split: "Problems" (fail) and "Waiting to publish" (listed, doesn't fail)
 
 ## Decisions
 
@@ -164,6 +163,7 @@ Rubric version 1 (approved 2026-12-30; added to Stage 5 by the owner; each PR au
 | 2026-12-30 | **Repair-cost tiers and aftermarket rubric (owner):** tiers (set on 2026-12-30; may change later) as a share of the car-year's **typical used value**, placed by the **midpoint** of the repair's cost range: Routine under 2%, Moderate 2-10%, Major 10-25%, Severe over 25%. Aftermarket: one assessment per **generation**; bands kept; eight categories each scored, every category assessed, the no-reports flag and V4 rule as for reliability; final score = **plain average, no more than 25 points above the replacement-parts score** (replaces "no weights for categories" for replacement parts); 90 or more needs HIGH. |
 | 2026-12-30 | **Shoppers, V4 review points, sources (owner):** shoppers never see the number, only the band description and a one-line note per flagged area or category; information stays short and calm, never overwhelming. The confidence-label note on approval is kept. The consistency check is split into "Problems" (fail) and "Waiting to publish" (listed, doesn't fail) (item 17; today both fail). carcomplaints.com is a research lead read by hand (terms: all content copyrighted, unverified visitor reports; DATA_SOURCES.md). Items 16 and 17 added to Stage 5; item 8 confirmed. |
 | 2026-12-31 | **V6 design (owner, before item 16):** (1) reliability's drivetrain scope is **SPECIFIED** only (no longer ANY with a justification). (2) Area and category scores are **whole numbers** 1-100; only the calculated score has decimals. (3) A score of 90 or more without the HIGH label **refuses** submission and approval; it is never held at 89.99. (4) Repair-cost tiers are **reviewer guidance only**: nothing records or checks them. (5) Every area is assessed and scored **at submission** (not only at approval), so the owner reviews complete work only. |
+| 2026-12-31 | **Check split (owner, before item 17):** an approved assessment that can no longer be published as it stands (the catalogue changed after the approval) is listed under **Waiting to publish** with the reason, not counted as a problem; the check still passes, and the line says it needs a revision or a withdrawal. | Shoppers see nothing wrong (it isn't published), so it is work to do, not an error |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -912,3 +912,27 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
 - Mutation checks: 23 rules broken one at a time (21 in V6, 2 in Java), each caught by a failing test; files restored
   and compared with clean copies.
 - fueleconomy.gov: still HTTP 503 (item 1 stays open).
+
+### 2027-01-01 (item 17; branch `stage-5-check-split`: V7, the consistency check split)
+- PR #27 (item 16, V6) was merged. Both local databases were migrated to V6 after checking they were unchanged since
+  the 2026-12-31 backups (still V5, no assessments); the demo's 44 scores are identical before and after, the score
+  columns are `numeric`, and `validate` passes on both.
+- `V7__check_split.sql` (new; no table changes):
+  - `published_score_problems()` keeps its name and columns and returns only real problems (a published score that
+    doesn't match its assessment, is no longer valid, or has no assessment outside the demo).
+  - `assessments_waiting_to_publish()` (new) lists each approved assessment and covered configuration that doesn't
+    show it yet, including a replacement while the older approved score still shows. If the assessment can't be
+    published as it stands, the reason adds "it can't be published as it stands: ..." with its validation problems
+    (owner decision, 2026-12-31).
+- Java: `AssessmentPublisher.waitingToPublish()` and the `Waiting` record; `PublishAssessmentMain check` prints
+  "Problems" and "Waiting to publish" (`report`) and exits 1 only when there are problems.
+- Docs: CURATION.md (consistency check), ARCHITECTURE.md (V7), README (what `check` prints); item 17 ticked
+  (Stage 5: 16 of 17).
+- Tests: the consistency-check test no longer counts an unpublished approval as a problem; new tests for a waiting
+  approval, a replacement waiting until published, a stale waiting approval with its reason, problems and waiting
+  together; `PublishAssessmentMainTest` (exit codes and both sections). `mvn -q -B clean test`: 579 tests,
+  0 failures, 0 errors, 0 skipped.
+- Mutation checks: 6 rules (4 in V7, 2 in the report), each caught; files restored.
+- fueleconomy.gov: no answer (timeout) at the start of this item, then **HTTP 200** at the end (2027-01-01), for
+  both the REST API and `vehicles.csv.zip`, the first since the 503s began on 2026-12-27. Item 1 (verify the live
+  site) can now be planned.

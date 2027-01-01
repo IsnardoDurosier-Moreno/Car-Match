@@ -87,6 +87,8 @@ mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.PublishAssessmentMa
 mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.PublishAssessmentMain -Dexec.args="check"
 ```
 
+`check` prints **problems** (a published score that is wrong or has no assessment; exit 1) and, separately, assessments **waiting to publish** (approved, not yet shown; listed, exit 0).
+
 ### Importing fuel economy (Stage 5, development only)
 
 Fuel economy comes from saved EPA files, never from a live request. Until licensing and redistribution are resolved, the files are **development-only**: V5 allows them only in DEMO and TEST catalogues, so the importer works on `car_dealership_demo` (or `DB_URL`) and the real catalogue's MPG stays not assessed. Each accepted file has an entry in [data/sources/fuel-economy-sources.json](data/sources/fuel-economy-sources.json): its URLs, snapshot and retrieval times, expected size and SHA-256 (of the zip and of the CSV inside), the source's own date, and each model year's status as the source states it. The importer refuses any file that doesn't match its entry. The files themselves are never committed (`data/raw/` is git-ignored). Background: [FUEL_ECONOMY_DATA_SOURCES.md](FUEL_ECONOMY_DATA_SOURCES.md).

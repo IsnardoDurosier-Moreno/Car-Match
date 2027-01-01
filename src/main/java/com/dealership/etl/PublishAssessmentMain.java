@@ -3,6 +3,7 @@ package com.dealership.etl;
 import com.dealership.config.DatabaseConfig;
 import com.dealership.config.DatabaseMigrations;
 
+import java.io.PrintStream;
 import java.util.List;
 
 /**
@@ -14,7 +15,9 @@ import java.util.List;
  * mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.PublishAssessmentMain -Dexec.args="withdraw 12 'owner name' 'reason'"
  * mvn -q compile exec:java -Dexec.mainClass=com.dealership.etl.PublishAssessmentMain -Dexec.args="check"
  * </pre>
- * Exit codes: 0 done (or consistent), 1 refused (or inconsistencies found), 2 usage.
+ * {@code check} prints two sections: problems (published scores that are wrong or unsupported) and assessments
+ * waiting to publish (approved, not yet shown; listed, not errors).
+ * Exit codes: 0 done (or no problems, whatever is waiting), 1 refused (or problems found), 2 usage.
  */
 public final class PublishAssessmentMain {
 
@@ -46,14 +49,7 @@ public final class PublishAssessmentMain {
                     System.out.printf("Withdrew assessment %s; cleared %d configuration score(s)%n", args[1], cleared);
                 }
                 default -> {
-                    List<AssessmentPublisher.ScoreProblem> problems = publisher.checkPublishedScores();
-                    if (problems.isEmpty()) {
-                        System.out.println("Published scores are consistent with their assessments.");
-                    } else {
-                        System.out.println(problems.size() + " problem(s):");
-                        problems.forEach(p -> System.out.println("  " + p));
-                        exit = 1;
-                    }
+                    exit = report(publisher.checkPublishedScores(), publisher.waitingToPublish(), System.out);
                 }
             }
         } catch (IllegalStateException e) {
@@ -63,6 +59,24 @@ public final class PublishAssessmentMain {
             database.close();
         }
         System.exit(exit);
+    }
+
+    /** Prints the check's two sections; the exit code is 1 only when there are problems. */
+    static int report(List<AssessmentPublisher.ScoreProblem> problems, List<AssessmentPublisher.Waiting> waiting,
+                      PrintStream out) {
+        if (problems.isEmpty()) {
+            out.println("No problems: published scores match their assessments.");
+        } else {
+            out.println(problems.size() + " problem(s):");
+            problems.forEach(p -> out.println("  " + p));
+        }
+        if (waiting.isEmpty()) {
+            out.println("Nothing waiting to publish.");
+        } else {
+            out.println(waiting.size() + " waiting to publish (not errors):");
+            waiting.forEach(w -> out.println("  " + w));
+        }
+        return problems.isEmpty() ? 0 : 1;
     }
 
     static boolean validArgs(String[] args) {

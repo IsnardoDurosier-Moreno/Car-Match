@@ -39,6 +39,17 @@ public class AssessmentPublisher {
         }
     }
 
+    /**
+     * An approved assessment that a configuration it covers doesn't show yet. Not an error: the shopper sees "not
+     * assessed" or the earlier approved score. The reason says when it can't be published as it stands.
+     */
+    public record Waiting(String publicId, String dimension, int assessmentId, String reason) {
+        @Override
+        public String toString() {
+            return publicId + " " + dimension + ": " + reason;
+        }
+    }
+
     /** PostgreSQL's SQLSTATE for RAISE EXCEPTION without its own code: a rule refused the change. */
     private static final String RAISED = "P0001";
 
@@ -101,7 +112,7 @@ public class AssessmentPublisher {
         }
     }
 
-    /** The consistency check: every published score that doesn't match its record, and every unpublished approval. */
+    /** The consistency check: every published score a shopper could see that is wrong or unsupported. */
     public List<ScoreProblem> checkPublishedScores() {
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement("SELECT * FROM published_score_problems()");
@@ -114,6 +125,22 @@ public class AssessmentPublisher {
             return problems;
         } catch (SQLException e) {
             throw new RepositoryException("Failed to check the published scores", e);
+        }
+    }
+
+    /** Approved assessments not yet published for a configuration they cover (listed; not problems). */
+    public List<Waiting> waitingToPublish() {
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement stmt = conn.prepareStatement("SELECT * FROM assessments_waiting_to_publish()");
+             ResultSet rs = stmt.executeQuery()) {
+            List<Waiting> waiting = new ArrayList<>();
+            while (rs.next()) {
+                waiting.add(new Waiting(rs.getString("public_id"), rs.getString("dimension"),
+                        rs.getInt("assessment_id"), rs.getString("reason")));
+            }
+            return waiting;
+        } catch (SQLException e) {
+            throw new RepositoryException("Failed to list the assessments waiting to publish", e);
         }
     }
 
