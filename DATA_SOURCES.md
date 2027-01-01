@@ -1,7 +1,9 @@
 # Vehicle data sources (Stage 5)
 
-**Status: draft.** The fueleconomy.gov section is **unverified**: the site returned HTTP 503 on every attempt on
-2026-12-27. No EPA field mapping, MPGe handling, or licensing assumption is final until it has been read on the site.
+**Status: final (Stage 5).** The fueleconomy.gov section was checked on the live site on 2027-01-01, after it
+returned HTTP 503 from 2026-12-27 to 2026-12-31: its terms, field documentation, download page and data file match
+what had been read in archived copies (details below and in FUEL_ECONOMY_DATA_SOURCES.md, sections 10 and 12).
+Licensing for production use is still unresolved, so EPA data stays development-only (owner's decision 6).
 
 Where CarMatch's catalogue data comes from: what each source offers, its terms of use, its limits, and the gaps.
 Researched on 2026-12-27. Claims about a source are quoted from the source, observed in a live call (with the date),
@@ -16,9 +18,9 @@ rejected for now: they cost money, and their contracts usually limit how values 
 
 | Our field | Source | Status |
 |---|---|---|
-| make, model, year | fueleconomy.gov (EPA/DOE); vPIC can check names | EPA **unverified** |
-| drivetrain, transmission, engine cylinders | fueleconomy.gov (`drive`, `trany`, cylinders column) | **unverified**: columns confirmed only by third parties; values and mapping not final |
-| MPG city / highway, fuel type, EV efficiency | fueleconomy.gov | **unverified**: how EVs are stored (MPGe, issue #12) not confirmed |
+| make, model, year | fueleconomy.gov (EPA/DOE); vPIC can check names | verified on the live site (2027-01-01); development-only |
+| drivetrain, transmission, engine cylinders | fueleconomy.gov (`drive`, `trany`, `cylinders`) | verified: the live field documentation defines all three (2027-01-01); matched to configurations only through approved mappings (V5) |
+| MPG city / highway, fuel type, EV efficiency | fueleconomy.gov | verified: for EVs `city08`/`highway08`/`comb08` are MPGe (live footnote 11), `cityE`… kWh/100 mi; EVs and PHEVs stay unassessed for fuel efficiency (issue #12, option A) |
 | recalls, complaints | NHTSA | verified by live calls; see the findings below |
 | crash safety rating (possible future field) | NHTSA | verified by live calls |
 | reliability score (1-100) | human-reviewed assessment | see [CURATION.md](CURATION.md); NHTSA data is one input |
@@ -26,7 +28,7 @@ rejected for now: they cost money, and their contracts usually limit how values 
 | trim, body style, MSRP, used value, horsepower, seating, cargo, towing | curated by hand | each row records `sources` and `as_of` |
 | discontinued make | curated by hand | |
 
-## fueleconomy.gov (EPA / U.S. Department of Energy): UNVERIFIED
+## fueleconomy.gov (EPA / U.S. Department of Energy): verified on the live site, 2027-01-01
 
 - **Status on 2026-12-27:** the web-services documentation, the download page, and the REST API all returned
   **HTTP 503** (through a web-fetch agent and with `curl`, several times between roughly 19:00 and 20:40 UTC).
@@ -53,6 +55,27 @@ rejected for now: they cost money, and their contracts usually limit how values 
 - **Update 2026-12-30:** PR B imports the archived `vehicles.csv` from a saved file checked against the committed
   manifest `data/sources/fuel-economy-sources.json` (size and SHA-256), into DEMO and TEST catalogues only. See README,
   "Importing fuel economy".
+- **Verified on the live site, 2027-01-01** (about 06:00 UTC, after 503s from 2026-12-27 to 2026-12-31):
+  - **Terms** (`/feg/disclaimer.shtml`, "Effective Date: 11/19/2026"): every sentence the docs quoted from the
+    archived 2026-12-06 copy is on the live page word for word (sponsorship, copyright status, "we will not assert
+    its rights", the credit line, the photograph exclusion, the liability disclaimer). The effective date is before
+    the 2026-11-29 data snapshot, so these were the terms in force then. Also on the page: decorative photographs may
+    not be copied; misuse of the system (for example denying service to others) is prohibited; the disclaimer may
+    change at any time. Still **not a formal licence** for production use or redistribution.
+  - **Data file:** the live `vehicles.csv.zip` is **byte-for-byte the archived snapshot** we import (2,233,015 bytes,
+    SHA-256 `5aedc6ba…25b4`; inside, `vehicles.csv` dated 2026-11-20, 50,744 rows, unique `id`, MY1984-2027). The
+    download page says "Updated: Saturday December 26 2026" and the server's Last-Modified is 2026-12-26, but the
+    content did not change.
+  - **Fields** (`/feg/ws/index.shtml`): 81 of the file's 84 columns are defined there, with the meanings the importer
+    uses. Not defined: `range`, `rangeCity`, `rangeHwy` (only the fuelType2 `rangeA`… are; footnote 6, "For PHEVs this
+    is the charge depleting range", is attached to no listed field). The importer stores BEV `range` as the electric
+    range; it matches the EPA Guide (2026 Ioniq 5 RWD: 318 miles in both). PHEV `range` and `rangeCity`/`rangeHwy` are
+    not stored.
+  - **REST API:** `/ws/rest/vehicle/31873` answers with the same record as the file except `fuelCost08` and
+    `youSaveSpend` (derived from current fuel prices, which the docs say are updated weekly; not stored) and the date
+    format of `createdOn`/`modifiedOn`.
+  - **Limits:** neither page states a rate limit, an API key or a usage quota. `robots.txt` did not answer (three
+    timeouts), so it is unread; the importer makes no live requests anyway.
 
 ## NHTSA vPIC (Product Information Catalog)
 
@@ -165,17 +188,19 @@ Revisit if the catalogue grows beyond what can be curated by hand (Stage 9).
 ## Trims vs source records
 
 A CarMatch `Car` is one trim of one model year ("2024 Honda Civic Sport"). Sources describe vehicles differently:
-fueleconomy.gov reportedly by powertrain variant (unverified), NHTSA by its own model names per body variant. Each
-curated car therefore names its records in each source explicitly (`nhtsa_model` now; an EPA identifier once the EPA
-data is verified). A car without a mapping is reported as missing, never matched by guesswork.
+fueleconomy.gov by powertrain variant (one record `id` per model, engine, transmission and drive; verified in the file),
+NHTSA by its own model names per body variant. Each curated car therefore names its records in each source explicitly
+(`nhtsa_model`; EPA records through owner-approved mappings since V5). A car without a mapping is reported as missing,
+never matched by guesswork.
 
 ## Sources consulted
 
 - NHTSA vPIC API FAQ: https://vpic.nhtsa.dot.gov/api/home/index/faq
 - NHTSA vPIC API: https://vpic.nhtsa.dot.gov/api/
 - NHTSA datasets and APIs: https://www.nhtsa.gov/node/102181
-- fueleconomy.gov download page (503 on 2026-12-27): https://fueleconomy.gov/feg/download.shtml
-- fueleconomy.gov web services (503 on 2026-12-27): https://fueleconomy.gov/feg/ws
+- fueleconomy.gov download page (503 on 2026-12-27; read live 2027-01-01): https://fueleconomy.gov/feg/download.shtml
+- fueleconomy.gov web services (503 on 2026-12-27; read live 2027-01-01): https://fueleconomy.gov/feg/ws
+- fueleconomy.gov disclaimer (read live 2027-01-01): https://www.fueleconomy.gov/feg/disclaimer.shtml
 - Third-party documentation of `vehicles.csv` columns: https://rdrr.io/github/MCMaurer/MCMsBasics/src/R/data.R,
   https://rdrr.io/cran/GmooG/man/VehEffUS.html
 - KBB licensing: https://www.carwhere.com/guides/kbb-api

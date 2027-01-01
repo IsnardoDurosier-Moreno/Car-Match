@@ -6,6 +6,9 @@ decisions on the first draft, on sections 9 and 12, and on the dependencies (all
 Implementation dependencies are in section 14. The proposed schema and migration design is in section 15.
 **Update 2026-12-29:** that design was approved and implemented as PR A (V5, merged as #22; see section 15.7). The
 fueleconomy.gov live site still returns 503, so the live-site claims below remain unverified.
+**Update 2027-01-01:** the site answered again and was checked live (sections 10 and 12; DATA_SOURCES.md). The live
+`vehicles.csv.zip` is byte-for-byte the approved archived snapshot (section 6), and the live terms and field
+documentation match the archived copies this document quotes. Licensing for production use stays unresolved.
 
 How to read the claims:
 - **Verified**: observed on 2026-12-28 in an HTTP response, or by downloading and parsing the file. The URL is given.
@@ -380,6 +383,17 @@ authorization; what it depends on is listed in section 14.
 - Independent confirmation needs the live site, or a written answer from DOE/ORNL. The disclaimer names
   FuelEconomy@ornl.gov as the contact.
 
+**Live check, 2027-01-01** (https://www.fueleconomy.gov/feg/disclaimer.shtml, about 06:00 UTC):
+- Every fueleconomy.gov sentence quoted above is on the live page word for word.
+- The page is dated "Effective Date: 11/19/2026", before the 2026-11-29 data snapshot, so it is the text that was in
+  force then (this answers unresolved question 4 below).
+- Also on the live page: "Other photographs on FuelEconomy.gov used for decorative purposes are licensed from sources
+  other than the U.S. Government and may not be copied or used by third parties, including the public."; using the
+  system "for other than intended purposes" or to "deny service to authorized users" is prohibited; "We reserve the
+  right to change this disclaimer at any time."
+- Nothing on the page is a formal licence. Point 2 above still holds: whether the terms cover production use and
+  redistribution is unresolved. The contact for a written answer is FuelEconomy@ornl.gov (the owner's choice).
+
 This section records what the sources say; it is not legal advice.
 
 ## 11. Recommendation
@@ -436,22 +450,37 @@ and are not assumed stable across releases until that is verified.
   section 7.
 - EPA's disclaimer text; fueleconomy.gov's disclaimer text as archived on 2026-12-06.
 
+**Verified on the live site (2027-01-01):**
+- fueleconomy.gov answers again (REST API, download page, disclaimer, `vehicles.csv.zip`: HTTP 200). `robots.txt`
+  timed out three times and is unread.
+- The live `vehicles.csv.zip` is identical to the section 6 snapshot (same size and SHA-256; entry dated 2026-11-20),
+  although the download page says "Updated: Saturday December 26 2026".
+- The live field documentation defines 81 of the 84 columns, as the archived copy did; `range`, `rangeCity` and
+  `rangeHwy` are not defined (footnote 6 is attached to no field). BEV `range` matches the Guide (2026 Ioniq 5 RWD:
+  318 miles). EV `city08`… are MPGe (footnote 11).
+- `/ws/rest/vehicle/31873` matches the file's row except the fuel-price-derived `fuelCost08` and `youSaveSpend` and
+  the date format.
+- No rate limit, API key or quota is stated.
+
 **Unresolved** (kept open by the owner's decision 6: **no production, redistribution or commercial use is authorized
 on the current evidence**):
-1. fueleconomy.gov's terms on the live site, and whether they permit production use and redistribution, commercial or
-   non-commercial (needs the live page or a written answer from DOE/ORNL).
+1. Whether fueleconomy.gov's terms permit production use and redistribution, commercial or non-commercial. The live
+   page was read on 2027-01-01 and matches the archived text; it is not a formal licence, so this needs a written
+   answer from DOE/ORNL.
 2. Whether EPA permits **commercial** use of its hosted files (Trends, Test Car List). The page says such use "may be
    protected".
 3. The Internet Archive's terms for reusing archived copies (page unreadable without a browser).
-4. Whether the disclaimer text was the same on 2026-11-29 (only a 2026-12-06 capture exists).
+4. ~~Whether the disclaimer text was the same on 2026-11-29.~~ Answered 2027-01-01: the live page is dated
+   "Effective Date: 11/19/2026" and contains the quoted text.
 5. Causes of the unexplained Trends/fueleconomy.gov mismatches (Audi RS 6/7, Jaguar XF, Tundra, Corolla, LYRIQ,
    GLC300, EQE) and of PHEV model types with several Guide rows.
 6. The meaning of Test Car List EV values with `FE_UNIT = MPG`.
 7. Whether `(model year, mfrCode, engId)` is a stable key, and whether fueleconomy.gov `id`s are ever reassigned.
    Not assumed either way. A check would compare two snapshots, e.g. the archived 2026-10-12 and 2026-11-29 files,
-   for the same `id` with different content.
+   for the same `id` with different content. The live file (2027-01-01) is identical to the 2026-11-29 one, so it
+   can't answer this; the next changed release can.
 8. Why one carline appears under several manufacturer codes in Certification Data (e.g. Camry under `BLM` and `TYX`).
-9. When fueleconomy.gov will return. Every reply checks it until it answers 200.
+9. ~~When fueleconomy.gov will return.~~ It answered 200 on 2027-01-01.
 
 **Not investigated:** the Certification Data archive (MY1979-2013) and evaporative results, the full 82 MB test
 results file beyond its first 4,000 rows, and the Guide's FCV sheet beyond its row count.

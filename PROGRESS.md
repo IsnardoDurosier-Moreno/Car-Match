@@ -3,8 +3,9 @@
 ## Current status
 
 - **Stage:** 5 (Vehicle data import), in progress. Stages 0-4 complete.
-- **Branch:** `stage-5-check-split` (item 17: V7, the consistency check split). Item 16 (V6) was merged as #27.
-- **Open in Stage 5:** item 1 (fueleconomy.gov still answers 503).
+- **Branch:** `stage-5-verify-fueleconomy` (item 1: fueleconomy.gov checked on the live site). Item 17 (V7) was
+  merged as #28.
+- **Open in Stage 5:** nothing once this branch is merged; Stage 6 (REST API) is next in ROADMAP order.
 
 ## Stage progress
 
@@ -17,7 +18,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 2 | SQL and database design | **100%** (10 of 10) |
 | 3 | JDBC | **100%** (8 of 8) |
 | 4 | Backend architecture | **100%** (9 of 9) |
-| 5 | Vehicle data import (ETL) | **94%** (16 of 17) |
+| 5 | Vehicle data import (ETL) | **100%** (17 of 17) |
 | 6 | REST API (Spring Boot) | 0% |
 | 7 | Users and saved data | 0% |
 | 8 | Frontend | 0% |
@@ -76,9 +77,8 @@ Work order: PR 1 = items 1-5 (plain Java), PR 2 = items 6-9 (API error handling)
 ### Stage 5 checklist
 Work order: PR 1 = items 1-2 and 11 (research, draft), PR 2 = items 3-7 (schema and importer; the schema is presented
 for approval first), PR 3 = items 8-10.
-- [ ] 1. `DATA_SOURCES.md`: every source, its terms, limits, gaps; field-by-field table (drafted; stays open while
-  fueleconomy.gov is unverified: HTTP 503 on 2026-12-27). Fuel economy research: `FUEL_ECONOMY_DATA_SOURCES.md`
-  (2026-12-28; still 503, so the live site is still unverified)
+- [x] 1. `DATA_SOURCES.md`: every source, its terms, limits, gaps; field-by-field table. fueleconomy.gov checked on
+  the live site on 2027-01-01 (after 503s from 2026-12-27); fuel economy research: `FUEL_ECONOMY_DATA_SOURCES.md`
 - [x] 2. Sourcing decision (option A) and the trim-to-EPA-row mapping recorded
 - [x] 3. Schema: curated fields with sources and dates, NHTSA mapping and counts, assessment records (EPA columns, fuel type and MPGe wait for verification)
 - [x] 4. Importer (`etl`: extract -> transform -> load), raw files kept, run by command, never per user request
@@ -936,3 +936,26 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
 - fueleconomy.gov: no answer (timeout) at the start of this item, then **HTTP 200** at the end (2027-01-01), for
   both the REST API and `vehicles.csv.zip`, the first since the 503s began on 2026-12-27. Item 1 (verify the live
   site) can now be planned.
+
+### 2027-01-01 (item 1; branch `stage-5-verify-fueleconomy`: fueleconomy.gov checked live, documentation only)
+- PR #28 (item 17, V7) was merged. Both local databases were backed up
+  (`backups/car_dealership{,_demo}-2027-01-01-before-v7.dump`, verified by restoring into a `_test` database and
+  comparing every table's row count) and migrated to V7; `PublishAssessmentMain check` on the real catalogue: no
+  problems, nothing waiting, exit 0.
+- fueleconomy.gov read live (about 06:00 UTC), with `curl`:
+  - Terms: every quoted sentence matches the archived 2026-12-06 copy; the page is dated "Effective Date:
+    11/19/2026", before the data snapshot (answers unresolved question 4). Still not a formal licence, so decision 6
+    (development only) stands.
+  - Data file: the live `vehicles.csv.zip` has the same size and SHA-256 as the approved archived snapshot, although
+    the download page says "Updated: Saturday December 26 2026". Nothing was imported.
+  - Fields: 81 of 84 columns defined live; `range`, `rangeCity`, `rangeHwy` are not. The stored BEV `range` matches
+    the EPA Guide (2026 Ioniq 5 RWD, 318 miles).
+  - REST API record 31873 matches the file except fuel-price-derived costs (not stored) and date formats.
+  - No stated rate limit or key; `robots.txt` timed out three times (unread). The Wayback Machine refused a second
+    copy of the archived disclaimer (HTTP 429), so the comparison used the quotes in the docs.
+- DATA_SOURCES.md: status final; field table and trims section updated; a "Verified on the live site" section.
+  FUEL_ECONOMY_DATA_SOURCES.md: status update, section 10 live check, section 12 verified list and questions 1, 4, 7,
+  9 updated. Item 1 ticked: **Stage 5 complete (17 of 17)**.
+- For the owner, not done here: a written answer from DOE/ORNL on production use (FuelEconomy@ornl.gov), and whether
+  to register the live file as a source (a new manifest entry, separately authorized).
+- No code changes.
