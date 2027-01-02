@@ -622,6 +622,172 @@ try (Connection conn = dataSource.getConnection();           // borrow from the 
   `JdbcCarRepositoryTest`, and `RepositoryParityTest` runs the whole engine on both repositories and requires
   identical rankings, percentages, and tie order.
 
+## Transactions walkthrough (Stage 7)
+
+Stage 7 stores data that cannot be reloaded: a user's profile and saved cars. A half-written profile, or one silently
+overwritten by another tab, would be lost for good. This section explains the tools, on code that already exists.
+Every claim marked *(test)* is shown by `TransactionBehaviourTest`, which opens two or three connections to its own
+`car_dealership_tx_test` database (table `demo`: an id, a budget and a version, standing in for a profile). The
+exercises at the end let you watch the same things happen in two `psql` windows.
+
+### 1. What a transaction guarantees
+
+A transaction is a group of statements that the database treats as one:
+- **All or nothing** (atomicity): it ends with `COMMIT` (everything stays) or `ROLLBACK` (nothing happened).
+- **Invisible until commit** (isolation): other connections never see its unfinished work, not even for a moment
+  (no "dirty reads" in PostgreSQL). *(test: `uncommittedWorkIsInvisibleToOthersAndRollbackUndoesIt`)*
+- **Consistent and durable:** constraints hold at the end, and once `COMMIT` returns, the data survives a crash.
+
+Together these are called ACID. Both statements of a committed transaction appear to others at the same moment.
+*(test: `committedWorkBecomesVisibleToEveryone`)*
+
+### 2. Autocommit, and taking control of it
+
+JDBC starts every connection in **autocommit** mode: each statement is its own transaction, committed as soon as it
+finishes, and there is nothing left for `rollback()` to undo (the driver refuses it). *(test:
+`withAutocommitEachStatementIsItsOwnTransaction`)* That is right for `JdbcCarRepository`: each of its methods is one
+`SELECT`.
+
+When several statements must succeed together, the code turns autocommit off. `CatalogueLoader.load`
+([CatalogueLoader.java:88-109](src/main/java/com/dealership/etl/CatalogueLoader.java#L88-L109)) is the pattern used
+throughout the project:
+
+```java
+try (Connection conn = dataSource.getConnection()) {
+    conn.setAutoCommit(false);              // from here on, nothing is visible until commit()
+    try {
+        ... every car, each a few INSERTs ...
+        conn.commit();                      // all of it appears at once
+        return new LoadResult(inserted, cars.size() - inserted);
+    } catch (SQLException | RuntimeException e) {
+        conn.rollback();                    // undo every car written so far
+        throw e;
+    }
+} catch (SQLException e) {
+    throw new RepositoryException("Failed to load the curated catalogue (nothing was written)", e);
+}
+```
+
+- **`RuntimeException` too:** a Java bug or a refused value halfway is just as much a reason to undo as an SQL error.
+- **One connection:** a transaction belongs to a connection. Every statement of it must use the same `conn`; a
+  second `getConnection()` would be a different transaction, committed on its own.
+- **The pool:** the app and the commands use a Hikari pool, where `close()` hands the connection back rather than
+  closing it. If code hands it back mid-transaction, Hikari rolls the unfinished work back and turns autocommit on
+  again, so the next borrower starts clean. *(test: `thePoolRollsBackAndResetsAConnectionHandedBackMidTransaction`)*
+  That is a safety net, not a way of working: always end a transaction yourself.
+
+### 3. Errors inside a transaction
+
+In PostgreSQL, one failed statement spoils the whole transaction. After, say, a duplicate key (SQLSTATE `23505`),
+every further statement is refused with `25P02` ("current transaction is aborted, commands ignored until end of
+transaction block"), even a harmless `SELECT 1`, until `ROLLBACK`; and the rollback also undoes the statements that
+worked before the error. *(test: `oneFailedStatementAbortsTheWholeTransaction`)*
+
+A **savepoint** is a marker inside a transaction: `rollback(savepoint)` undoes only what came after it, and the
+transaction can go on and commit. *(test: `aSavepointKeepsTheWorkBeforeIt`)* Useful when one step is allowed to fail;
+not needed when any failure means "undo everything", which is the usual case here.
+
+### 4. Isolation levels
+
+Isolation says what a transaction sees of other transactions that commit while it runs. PostgreSQL offers three
+levels (it treats a request for the fourth, Read Uncommitted, as Read Committed):
+
+| Level | What each statement sees | What can go wrong |
+|---|---|---|
+| **Read Committed** (the default) | Everything committed before *that statement* started | The same query can give a new answer within one transaction (a non-repeatable read) *(test: `readCommittedSeesOtherCommitsMidTransaction`)*; read, then write a value computed in Java, loses another transaction's update *(test: `readThenWriteUnderReadCommittedLosesAnUpdate`)* |
+| **Repeatable Read** | One snapshot, taken at the transaction's first query *(test: `repeatableReadKeepsOneSnapshot`)* | Updating a row that someone else changed and committed after the snapshot is refused with `40001` (serialization failure) *(test: `repeatableReadRefusesTheSecondWriterInstead`)* |
+| **Serializable** | As Repeatable Read, and the result must equal *some* one-at-a-time order | More `40001` refusals; it also prevents "write skew" (two transactions each reading what the other changes). Not shown in the tests. |
+
+- **Lost update, concretely:** two tabs both read a budget of 100; one saves 110 (+10), the other 120 (+20). Under
+  Read Committed the result is 120, and the +10 is silently gone. Under Repeatable Read the second save is refused
+  instead, and nothing is lost.
+- **`40001` means "try again":** the whole transaction is rolled back and run again from the start (reading fresh
+  data). Code that uses Repeatable Read or Serializable must be ready to retry.
+- **In JDBC:** `conn.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ)`, set *before* the
+  transaction's first statement.
+
+### 5. Locks
+
+Every `UPDATE` or `DELETE` locks the rows it changes until its transaction ends; a second transaction that wants to
+change the same row waits. Reads never wait for writers, and writers never wait for readers.
+
+- **`SELECT … FOR UPDATE`** locks rows while only reading them, so nobody can change them between the check and the
+  write. V4's `publish_assessment` does exactly this: `SELECT * INTO a FROM assessments WHERE id = target_id FOR
+  UPDATE`, then checks the assessment's status and publishes it, with no other transaction able to withdraw it in
+  between. A second writer waits; with `SET LOCAL lock_timeout = '200ms'` it gives up with `55P03` instead of waiting
+  until the holder commits. Other rows are not locked. *(test: `selectForUpdateMakesASecondWriterWait`)*
+- **Deadlock:** A holds row 1 and wants row 2, while B holds row 2 and wants row 1. Neither can go on. PostgreSQL
+  checks for this after `deadlock_timeout` (1 second by default) and cancels one of them with `40P01`; the other
+  then finishes. *(test: `locksTakenInOppositeOrderDeadlockAndOneTransactionIsCancelled`)* The cure is a fixed order:
+  if every transaction locks rows in the same order (for example by id), this cannot happen.
+
+### 6. Optimistic vs pessimistic locking
+
+A web user opens a profile, thinks for five minutes and saves. A lock (pessimistic locking) can't be held across
+that: a transaction must not stay open between HTTP requests, and the user may never come back.
+
+**Optimistic locking** holds nothing. The row carries a `version` number; a save says which version it started from:
+
+```sql
+UPDATE preference_profiles SET ..., version = version + 1 WHERE id = ? AND version = ?
+```
+
+One row updated: the save worked. Zero rows: someone saved in between, and the save is reported as a conflict
+instead of overwriting their work. *(test: `aVersionCheckRefusesAStaleSaveWithoutHoldingAnyLock`)* That is item 4.
+
+### 7. Where a transaction belongs
+
+A transaction should match one thing the user does: "save my profile" is one profile row plus its child rows, all
+or nothing. So it belongs around the **use case**, in the service, not inside each repository method (a repository
+method that committed on its own could not be combined with another into one unit). Two common ways to do that:
+
+- **By hand:** the service opens the connection, turns autocommit off, passes the `Connection` to each repository
+  call, and commits or rolls back (the pattern of section 2).
+- **Spring's `@Transactional`:** Spring opens the transaction when the annotated method starts, keeps the connection
+  for the current thread so repository code picks it up, and commits or rolls back when the method ends.
+
+Which one the project uses is decided when item 3 is planned.
+
+### Try it in two `psql` windows
+
+Use a practice database of your own, ending in `_test` so nothing real is ever touched. In one window:
+
+```
+createdb -U postgres car_dealership_psql_test
+psql -U postgres -d car_dealership_psql_test
+CREATE TABLE demo (id INTEGER PRIMARY KEY, budget INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+INSERT INTO demo (id, budget) VALUES (1, 100), (2, 200);
+```
+
+Then open a second window with the same `psql` command. `psql` is in autocommit mode like JDBC; `BEGIN` starts a
+transaction. Reset the data between exercises with `UPDATE demo SET budget = id * 100, version = 1;`.
+
+1. **Invisible until commit.** A: `BEGIN; UPDATE demo SET budget = 150 WHERE id = 1;` B: `SELECT * FROM demo;` (still
+   100). A: `COMMIT;` B: select again (150).
+2. **An aborted transaction.** A: `BEGIN; INSERT INTO demo VALUES (1, 0);` (duplicate key) then `SELECT 1;` (refused:
+   "current transaction is aborted"). `ROLLBACK;`
+3. **A savepoint.** A: `BEGIN; UPDATE demo SET budget = 150 WHERE id = 1; SAVEPOINT s; INSERT INTO demo VALUES (1, 0);
+   ROLLBACK TO SAVEPOINT s; COMMIT;` The budget is 150.
+4. **Read Committed vs Repeatable Read.** A: `BEGIN; SELECT budget FROM demo WHERE id = 1;` B: `UPDATE demo SET
+   budget = 150 WHERE id = 1;` A: select again (150), `COMMIT;`. Reset, then repeat with A starting
+   `BEGIN ISOLATION LEVEL REPEATABLE READ;` (still 100 until A commits).
+5. **The lost update, then its refusal.** A and B: `BEGIN;` and `SELECT budget FROM demo WHERE id = 1;` (both 100).
+   A: `UPDATE demo SET budget = 110 WHERE id = 1; COMMIT;` B: `UPDATE demo SET budget = 120 WHERE id = 1; COMMIT;`
+   (120: A's change is gone). Reset, then repeat with both starting `BEGIN ISOLATION LEVEL REPEATABLE READ;`: B's
+   update is refused ("could not serialize access due to concurrent update"); `ROLLBACK;`
+6. **A lock makes you wait.** A: `BEGIN; SELECT * FROM demo WHERE id = 1 FOR UPDATE;` B: `UPDATE demo SET budget = 0
+   WHERE id = 1;` (B hangs). A: `COMMIT;` (B finishes at once). Then do it again, this time with B starting
+   `BEGIN; SET LOCAL lock_timeout = '2s';`: after two seconds B gives up ("canceling statement due to lock
+   timeout"). `ROLLBACK;` in both.
+7. **A deadlock.** A: `BEGIN; UPDATE demo SET budget = 101 WHERE id = 1;` B: `BEGIN; UPDATE demo SET budget = 202 WHERE
+   id = 2;` A: `UPDATE demo SET budget = 102 WHERE id = 2;` (waits) B: `UPDATE demo SET budget = 201 WHERE id = 1;`
+   About a second later one window says "deadlock detected". `ROLLBACK;` in both.
+8. **Optimistic locking.** A and B: `SELECT version FROM demo WHERE id = 1;` (both 1). A: `UPDATE demo SET budget = 110,
+   version = version + 1 WHERE id = 1 AND version = 1;` (`UPDATE 1`). B: the same with `budget = 120` (`UPDATE 0`:
+   the conflict).
+
+When you are done: `dropdb -U postgres car_dealership_psql_test`.
+
 ## Spring layer walkthrough (Stage 6)
 
 The recommendation engine is plain Java (`model`, `filter`, `scoring`, `service`): `Main` and the tests run it without

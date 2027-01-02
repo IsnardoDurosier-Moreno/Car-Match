@@ -3,8 +3,8 @@
 ## Current status
 
 - **Stage:** 7 (users and saved data), in progress. Stages 0-6 complete.
-- **Branch:** `stage-7-checklist` (Stage 7 PR A: the checklist). Stage 6 PR E (item 5) was merged as #34.
-- **Open in Stage 7:** items 1-9.
+- **Branch:** `stage-7-transactions-walkthrough` (Stage 7 item 1). PR A (the checklist) was merged as #35.
+- **Open in Stage 7:** items 2-9.
 
 ## Stage progress
 
@@ -19,7 +19,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 4 | Backend architecture | **100%** (9 of 9) |
 | 5 | Vehicle data import (ETL) | **100%** (17 of 17) |
 | 6 | REST API (Spring Boot) | **100%** (7 of 7) |
-| 7 | Users and saved data | 0% (0 of 9) |
+| 7 | Users and saved data | **11%** (1 of 9) |
 | 8 | Frontend | 0% |
 | 9 | Refinement | 0% |
 
@@ -128,7 +128,8 @@ PR D = item 6, PR E = item 5 (owner, 2027-01-01: item 6 first); each PR is plann
 ### Stage 7 checklist
 Approved by the owner on 2027-01-01. PR A = this checklist (docs); every later PR is planned and authorized
 separately.
-- [ ] 1. Walkthrough of JDBC transactions: autocommit, commit and rollback, isolation levels, locking (ARCHITECTURE.md)
+- [x] 1. Walkthrough of JDBC transactions: autocommit, commit and rollback, isolation levels, locking (ARCHITECTURE.md;
+  owner: with `TransactionBehaviourTest` and `psql` exercises)
 - [ ] 2. V8 migration: `users`, normalized `preference_profiles` with child tables for the sets, `saved_vehicles`;
   constraints; upgrade test; local databases backed up and migrated after merge
 - [ ] 3. Repository: users, profiles and saved vehicles; saving a profile is one transaction (a failure halfway leaves
@@ -1104,3 +1105,20 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
   minimal user row; a saved vehicle's configuration `ON DELETE RESTRICT`; hard delete of a user (decisions table).
 - ROADMAP.md: Stage 7's outcomes name login.
 - No code changes.
+
+### 2027-01-01 (Stage 7 item 1; branch `stage-7-transactions-walkthrough`: documentation and a test class)
+- PR #35 (the Stage 7 checklist) was merged. The owner asked for the walkthrough to be proven by tests and to come with
+  `psql` exercises.
+- ARCHITECTURE.md, new "Transactions walkthrough (Stage 7)": what a transaction guarantees; autocommit and the
+  `CatalogueLoader` pattern (one connection, `RuntimeException` too, the pool's reset); errors abort the transaction,
+  savepoints; isolation levels (Read Committed, Repeatable Read, Serializable) and their anomalies, `40001` means
+  retry; row locks, `SELECT … FOR UPDATE` (V4 publishing), lock timeouts, deadlocks and a fixed lock order; optimistic
+  vs pessimistic locking (item 4); where a transaction belongs (the use case; by hand or `@Transactional`, decided
+  with item 3); eight two-window `psql` exercises on a practice `_test` database.
+- `TransactionBehaviourTest` (new, 13 tests, its own `car_dealership_tx_test`): each claim marked *(test)* in the
+  walkthrough, with two or three connections, including a real deadlock (`40P01`) and a one-connection Hikari pool.
+  Serializable's write skew is described but not shown. No app code changed.
+- Tests: `mvn -q -B clean test`: 634 tests, 0 failures, 0 errors, 0 skipped.
+- Mutation checks: 7 (isolation removed twice, `FOR UPDATE` removed, no version check, no rollback to the savepoint,
+  a pooled connection and a writer left in autocommit), each caught; file restored. The class passed three runs in a
+  row (the deadlock test waits about a second for PostgreSQL's check).
