@@ -44,7 +44,7 @@ The import steps are described under [Import flow (ETL)](#import-flow-etl), and 
 | `explanation` | `RecommendationExplainer`, `Explanation`: strengths and drawbacks | No |
 | `usecase` | `UseCaseScorer`: per-use-case suitability rules | No |
 | `service` | `RecommendationEngine`: pipeline orchestration | No |
-| `repository` | `CarRepository` interface; `InMemoryCarRepository`, `JdbcCarRepository`, `CarRowMapper`, `ExcludedMakesCarRepository` (policy decorator), `CarSeedData` (reads `cars.csv`) | No |
+| `repository` | `CarRepository` interface; `InMemoryCarRepository`, `JdbcCarRepository`, `CarRowMapper`, `ExcludedMakesCarRepository` (policy decorator), `CarSeedData` (reads `cars.csv`); user data: `Transactions`, `UserRepository`, `ProfileRepository`, `SavedVehicleRepository` and their records and refusals | No |
 | `config` | `DatabaseConfig` (plain Java), `AppConfig` (Spring wiring) | `AppConfig` only |
 | `api` | REST controller, DTOs, exception handler | Yes |
 | `etl` | Stage 5 importer: `NhtsaClient`, `CuratedCatalogueReader`, `CatalogueLoader`, `NhtsaImporter`, `ImportReport`, `AssessmentPublisher`; fuel economy: `FuelEconomySourceManifest`, `FuelEconomySourceFile`, `FuelEconomyGovVehicles`, `FuelEconomyImporter`, `FuelEconomyImportReport`, `FuelEconomyMappingResearch`; commands `ImportMain`, `PublishAssessmentMain`, `FuelEconomyImportMain` | No |
@@ -603,6 +603,30 @@ expected to fail (transactions walkthrough, section 3).
 every new table and the use of its id sequence; `UserDataSchemaTest` checks the app can do all of it, cascades
 included.
 
+**The repositories (Stage 7 item 3).** Plain JDBC, one class per part: `UserRepository`, `ProfileRepository`,
+`SavedVehicleRepository`. Each method takes the `Connection` to work on and never commits; the caller runs it
+inside `Transactions.inTransaction` (transactions walkthrough, section 7).
+
+- **Public ids only:** a user, a profile and a car are named by their public ids (UUIDs, and `c001` for cars). The
+  internal ids stay inside SQL.
+- **Only the owner's rows:** every method names the user and matches `user_id`, so another user's profile or saved
+  car is simply "not found" (`Optional.empty()`, `false`), never returned or changed.
+- **A profile is a `UserPreferences`** (owner, 2027-01-02). Saving writes the row, then the child rows (batched, one
+  table after another). An update changes the row, raises `version` by 1, deletes the old child rows and inserts the
+  new ones. Reading builds the preferences through `UserPreferences.builder()`, so the core's rules check a stored
+  profile again. A row they refuse, such as every rating set to 0 through `psql`, is reported as a
+  `RepositoryException`; it isn't repaired. Amounts come back with two decimals (`45000` reads as `45000.00`, the
+  same value).
+- **Refusals are their own exceptions, not `RepositoryException`:** `EmailAlreadyUsedException` and
+  `ProfileNameTakenException` (recognised by the unique index's name in PostgreSQL's error), `UnknownUserException`,
+  `UnknownCarException`. The API can answer them as the client's mistake instead of a 503 (item 8). After a
+  refusal, PostgreSQL has aborted the transaction, so it ends there.
+- **Saving a car twice is harmless** (owner, 2027-01-02): `INSERT ... ON CONFLICT DO NOTHING`. The second save
+  changes nothing, keeps the first time and answers `SaveResult.ALREADY_SAVED`. Two saves at the same moment can't
+  both insert, and neither fails.
+- **Not here yet:** refusing a stale save (item 4), deleting a user (item 6), the password hash for login (item 7).
+  `User` has no hash field, so it can't leak into a log or a response.
+
 ### Catalogue kinds (REAL, DEMO, TEST)
 
 The made-up fixtures and the real catalogue never share a database (decision D6). Each database records what it holds
@@ -799,7 +823,38 @@ method that committed on its own could not be combined with another into one uni
 - **Spring's `@Transactional`:** Spring opens the transaction when the annotated method starts, keeps the connection
   for the current thread so repository code picks it up, and commits or rolls back when the method ends.
 
-Which one the project uses is decided when item 3 is planned.
+**The project passes the `Connection` by hand** (owner, 2027-01-02, item 3), through one small class,
+[Transactions.java](src/main/java/com/dealership/repository/Transactions.java):
+
+```java
+StoredProfile saved = transactions.inTransaction(conn -> profiles.create(conn, user, "Weekend car", prefs));
+```
+
+`inTransaction` borrows one connection and turns autocommit off. It runs the work, commits if the work returns,
+and rolls back if it throws anything (an SQL error, a refusal, a bug, even an `Error`). An `SQLException`
+reaches the caller as a `RepositoryException`; anything else reaches it unchanged.
+
+Why by hand rather than `@Transactional`:
+
+- **Plain-Java core** (design decision 1): the repositories and the services stay testable with plain JUnit on a
+  `_test` database, without a Spring context.
+- **Nothing hidden:** `@Transactional` only covers code that fetches its connection through Spring
+  (`DataSourceUtils` or `JdbcTemplate`). A plain `dataSource.getConnection()`, as every repository here does, would
+  quietly get a second connection outside the transaction: nothing fails, and "all or nothing" is lost.
+- **No proxy traps:** with `@Transactional`, a call from one method to another in the same class skips the
+  transaction, and by default checked exceptions commit instead of rolling back.
+- **No new dependency:** `spring-boot-starter-jdbc`, plus a transaction manager around `AppConfig`'s own pool.
+- **The price:** a `Connection` parameter in every repository method, and later in the services.
+
+**Tests and the pool.** Because a repository works on the connection it is given, a test gives it its own and rolls
+back at the end. `ProfileRepositoryTest` proves "a failure halfway leaves nothing stored": a test-only wrapper around
+the connection makes the importance ratings' insert fail after the profile row and its first child rows were written.
+After a failed create, not one row is kept; after a failed update, the old profile is unchanged. Closing a plain
+connection would discard unfinished work anyway, so `TransactionsTest` reuses one connection, as a pool does, to show
+the runner's own rollback matters.
+
+Switching to `@Transactional` stays possible later (Stage 9), for instance if the project moves to many services
+or to JPA.
 
 ### Try it in two `psql` windows
 

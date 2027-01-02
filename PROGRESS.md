@@ -3,8 +3,9 @@
 ## Current status
 
 - **Stage:** 7 (users and saved data), in progress. Stages 0-6 complete.
-- **Branch:** `stage-7-v8-user-data` (Stage 7 item 2). Item 1 (transactions walkthrough) was merged as #36.
-- **Open in Stage 7:** items 3-9; the local databases still need migrating to V8 after merge.
+- **Branch:** `stage-7-user-repository` (Stage 7 item 3). Items 1 and 2 were merged as #36 and #37; the local
+  databases are at V8 (2027-01-02).
+- **Open in Stage 7:** items 4-9.
 
 ## Stage progress
 
@@ -19,7 +20,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 4 | Backend architecture | **100%** (9 of 9) |
 | 5 | Vehicle data import (ETL) | **100%** (17 of 17) |
 | 6 | REST API (Spring Boot) | **100%** (7 of 7) |
-| 7 | Users and saved data | **22%** (2 of 9) |
+| 7 | Users and saved data | **33%** (3 of 9) |
 | 8 | Frontend | 0% |
 | 9 | Refinement | 0% |
 
@@ -131,8 +132,8 @@ separately.
 - [x] 1. Walkthrough of JDBC transactions: autocommit, commit and rollback, isolation levels, locking (ARCHITECTURE.md;
   owner: with `TransactionBehaviourTest` and `psql` exercises)
 - [x] 2. V8 migration: `users`, normalized `preference_profiles` with child tables for the sets, `saved_vehicles`;
-  constraints; upgrade test; local databases backed up and migrated after merge (migration after merge: pending)
-- [ ] 3. Repository: users, profiles and saved vehicles; saving a profile is one transaction (a failure halfway leaves
+  constraints; upgrade test; local databases backed up and migrated after merge (migrated 2027-01-02)
+- [x] 3. Repository: users, profiles and saved vehicles; saving a profile is one transaction (a failure halfway leaves
   nothing stored)
 - [ ] 4. Optimistic locking on profiles (`version`): a concurrent second save is refused, never a lost update
 - [ ] 5. Service: profile <-> `UserPreferences` (the core's rules validate a profile on save); recommendations from
@@ -199,6 +200,7 @@ separately.
 | 2027-01-01 | **Hidden scores (owner, Stage 6 items 5 and 6):** no API field carries the reliability or aftermarket number, and their breakdown rows have none; that a client choosing the weights can still work them out from the match is accepted and documented (API.md). Demo fixtures show `null` words; no notes = an empty list; the potential match and coverage are always sent (showing them only below 100% is the frontend's choice); the USE_CASE row keeps its numbers. | Shoppers are never shown the number; full secrecy would mean no exact match figures |
 | 2027-01-01 | **Stage 7 design (owner):** login is part of Stage 7 (BCrypt through Spring Security, session login), before any user-data endpoint; preference profiles are **normalized** (a row for single values, child tables for sets and importance ratings), not JSONB; the user row is minimal (public UUID, email unique ignoring case, display name, created_at, password hash); a saved vehicle's configuration is `ON DELETE RESTRICT`; deleting a user is a hard delete in one transaction. | User data can't be reloaded; the database checks what it can; personal data kept minimal |
 | 2027-01-02 | **V8 details (owner, Stage 7 item 2):** the password hash is a column from V8 on (`NOT NULL`, BCrypt format), not added with login; deleting a user cascades to profiles, their child rows and saved vehicles; several profiles per user, each named, the name unique per user (ignoring case, added with the plan); no note on a saved vehicle. | The database guarantees what one row can show; nothing left behind after a delete; minimal data |
+| 2027-01-02 | **User-data repository (owner, Stage 7 item 3):** transactions are run **by hand**: repository methods take the `Connection` and never commit, and `Transactions.inTransaction` commits the work or rolls all of it back. Not Spring's `@Transactional`. The repository stores and returns a profile as a `UserPreferences`, whose builder checks a stored profile again on read (a refused row is reported, never repaired). Saving a car already saved is harmless and reported as "already saved". | Plain-Java core (design decision 1) and nothing hidden: with `@Transactional`, a plain `getConnection()` silently escapes the transaction; one vocabulary from request to database |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -1144,3 +1146,36 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
   were written.
 - Still to do after merge: back up both local databases (verified), then `DatabaseMain migrate` to V8.
 - Docs: ARCHITECTURE.md ("User data (V8)", Migrations), PROGRESS.md.
+
+### 2027-01-02 (Stage 7 item 3; branch `stage-7-user-repository`: the user-data repository)
+- PR #37 (item 2) was merged; both local databases were migrated to V8 the same day (rehearsed on restored copies,
+  backups verified; see item 2). The owner's item 3 choices: transactions by hand, profiles stored as
+  `UserPreferences` with the core's rules on read, saving a car twice harmless (decisions table).
+- New, in `repository`: `Transactions` (one connection, autocommit off, commit or roll back on anything, an
+  `SQLException` becomes a `RepositoryException`); `UserRepository` (create, find by public id, find by email
+  ignoring case); `ProfileRepository` (create, update with `version + 1` and the child rows replaced, find, list by
+  name, delete); `SavedVehicleRepository` (save answering `SAVED` or `ALREADY_SAVED`, list oldest first, remove).
+  Records `User` (no hash), `StoredProfile`, `ProfileSummary`, `SavedVehicle`, `SaveResult`. Refusals:
+  `EmailAlreadyUsedException`, `ProfileNameTakenException`, `UnknownUserException`, `UnknownCarException`. Every
+  method names the user and touches only their rows. No migration; no Spring; nothing wired into `AppConfig` yet
+  (the service is item 5).
+- Tests (36 new): `TransactionsTest` (6: commit; rollback after an SQL error, a `RuntimeException`, an `Error`;
+  nothing visible before the commit; a reused connection, as in a pool, carries nothing of a failed transaction);
+  `UserRepositoryTest` (5); `ProfileRepositoryTest` (17: round trips of every field and of a minimal profile,
+  required and preferred apart, ratings as given, update, list, delete with child rows, names, another user's
+  profile, an unknown user, a stored profile the core refuses; **a create or an update failing halfway keeps
+  nothing**, shown with a test-only wrapper that makes the ratings' insert fail; a refusal later in the same
+  transaction undoes the saved profile; everything as the app role); `SavedVehicleRepositoryTest` (8).
+  `mvn -q -B clean test`: 693 tests, 0 failures, 0 errors, 0 skipped.
+- Mutation checks: 12 (no rollback, autocommit left on, required and preferred swapped, the owner check dropped
+  from update, find, delete and the saved list, old child rows kept on update, the name and email refusals not
+  recognised, already-saved reported as saved, reading without the core's rules), each caught; code restored.
+- Found on the way: three of the new tests first proved less than they claimed (counting rows of the whole database,
+  counting child rows after the profile row was gone, and an orphan check the foreign key already guarantees);
+  each now counts exactly what it means. Without the reused-connection test, a missing rollback went unnoticed,
+  because closing a plain connection discards the work anyway.
+- Left open: amounts with more than two decimals are rounded by the database (`DECIMAL(12, 2)`), not refused
+  (for item 5's validation on save, your call); a saved car of an excluded make, or one the catalogue no longer
+  offers, is item 5.
+- Docs: ARCHITECTURE.md (packages, "User data (V8)": the repositories, transactions walkthrough section 7: the
+  decision), PROGRESS.md.
