@@ -3,8 +3,8 @@
 ## Current status
 
 - **Stage:** 7 (users and saved data), in progress. Stages 0-6 complete.
-- **Branch:** `stage-7-transactions-walkthrough` (Stage 7 item 1). PR A (the checklist) was merged as #35.
-- **Open in Stage 7:** items 2-9.
+- **Branch:** `stage-7-v8-user-data` (Stage 7 item 2). Item 1 (transactions walkthrough) was merged as #36.
+- **Open in Stage 7:** items 3-9; the local databases still need migrating to V8 after merge.
 
 ## Stage progress
 
@@ -19,7 +19,7 @@ Percent = completed checklist items / total items for that stage. Stages run in 
 | 4 | Backend architecture | **100%** (9 of 9) |
 | 5 | Vehicle data import (ETL) | **100%** (17 of 17) |
 | 6 | REST API (Spring Boot) | **100%** (7 of 7) |
-| 7 | Users and saved data | **11%** (1 of 9) |
+| 7 | Users and saved data | **22%** (2 of 9) |
 | 8 | Frontend | 0% |
 | 9 | Refinement | 0% |
 
@@ -130,8 +130,8 @@ Approved by the owner on 2027-01-01. PR A = this checklist (docs); every later P
 separately.
 - [x] 1. Walkthrough of JDBC transactions: autocommit, commit and rollback, isolation levels, locking (ARCHITECTURE.md;
   owner: with `TransactionBehaviourTest` and `psql` exercises)
-- [ ] 2. V8 migration: `users`, normalized `preference_profiles` with child tables for the sets, `saved_vehicles`;
-  constraints; upgrade test; local databases backed up and migrated after merge
+- [x] 2. V8 migration: `users`, normalized `preference_profiles` with child tables for the sets, `saved_vehicles`;
+  constraints; upgrade test; local databases backed up and migrated after merge (migration after merge: pending)
 - [ ] 3. Repository: users, profiles and saved vehicles; saving a profile is one transaction (a failure halfway leaves
   nothing stored)
 - [ ] 4. Optimistic locking on profiles (`version`): a concurrent second save is refused, never a lost update
@@ -198,6 +198,7 @@ separately.
 | 2027-01-01 | **API request (owner, Stage 6 item 4):** the request uses the engine's field names (`preferredBudgetMin`, `requiredMinMpg`, `requiredMinHorsepower`, `requiredMaxHorsepower` replace `budgetMin`, `minMpg`, `minHorsepower`, `maxHorsepower`), so every field says whether it is required or preferred; a breaking change, accepted because no client exists yet. The budget minimum is optional, as in the engine. | One vocabulary from request to engine; no translation layer |
 | 2027-01-01 | **Hidden scores (owner, Stage 6 items 5 and 6):** no API field carries the reliability or aftermarket number, and their breakdown rows have none; that a client choosing the weights can still work them out from the match is accepted and documented (API.md). Demo fixtures show `null` words; no notes = an empty list; the potential match and coverage are always sent (showing them only below 100% is the frontend's choice); the USE_CASE row keeps its numbers. | Shoppers are never shown the number; full secrecy would mean no exact match figures |
 | 2027-01-01 | **Stage 7 design (owner):** login is part of Stage 7 (BCrypt through Spring Security, session login), before any user-data endpoint; preference profiles are **normalized** (a row for single values, child tables for sets and importance ratings), not JSONB; the user row is minimal (public UUID, email unique ignoring case, display name, created_at, password hash); a saved vehicle's configuration is `ON DELETE RESTRICT`; deleting a user is a hard delete in one transaction. | User data can't be reloaded; the database checks what it can; personal data kept minimal |
+| 2027-01-02 | **V8 details (owner, Stage 7 item 2):** the password hash is a column from V8 on (`NOT NULL`, BCrypt format), not added with login; deleting a user cascades to profiles, their child rows and saved vehicles; several profiles per user, each named, the name unique per user (ignoring case, added with the plan); no note on a saved vehicle. | The database guarantees what one row can show; nothing left behind after a delete; minimal data |
 | 2026-12-27 | **Testcontainers removed**: every database test uses local PostgreSQL through `TestDatabase` and skips without a server, so `mvn test` has no Docker-only failure. |
 | 2026-12-25 | **No Tesla vehicles are ever offered to any user.** The site should say so, e.g. "Yes, all cars, except Teslas. We don't deal with that over here." Implemented via `ExcludedMakesCarRepository` + `DealershipPolicy` (branch `stage-1-no-tesla`). |
 
@@ -1122,3 +1123,24 @@ to 205. Issues #14 and #16 closed. Carried forward: `AppConfig` duplicating `Dat
 - Mutation checks: 7 (isolation removed twice, `FOR UPDATE` removed, no version check, no rollback to the savepoint,
   a pooled connection and a writer left in autocommit), each caught; file restored. The class passed three runs in a
   row (the deadlock test waits about a second for PostgreSQL's check).
+
+### 2027-01-02 (Stage 7 item 2; branch `stage-7-v8-user-data`: V8, user data)
+- PR #36 (item 1) was merged. The owner's V8 choices: the hash now, cascade deletes, several named profiles, no note on
+  a saved vehicle (decisions table).
+- V8 (`V8__user_data.sql`): `users` (UUID `public_id`, email unique ignoring case with a format check, display name,
+  BCrypt-format `password_hash`, `created_at`); `preference_profiles` (name unique per user ignoring case, `version`,
+  `updated_at` kept by a trigger, one column per single value with CHECKs matching `UserPreferences`);
+  `profile_vehicle_types`, `profile_drivetrains`, `profile_transmissions`, `profile_secondary_use_cases`,
+  `profile_importance`; `saved_vehicles` (configuration `RESTRICT`). Cascades from users and profiles. No catalogue
+  table changes. Rules across rows stay in Java.
+- Tests: `UserDataSchemaTest` (new, 22: every check with bad and edge values, every enum value, duplicates, foreign
+  keys, the trigger, cascades, `RESTRICT`, the app role; one rolled-back transaction per test with savepoints);
+  `UserDataUpgradeTest` (new: a V7 database with the 44 fixtures and an assessment keeps every row of every table);
+  `DatabaseMigrationsTest` expects V1 to V8. `mvn -q -B clean test`: 657 tests, 0 failures, 0 errors, 0 skipped.
+- Mutation checks: 14 (email case, email format, BCrypt check, display-name trim, profile-name case, budget minimum,
+  horsepower range, a missing body style, rating 0, the trigger, two cascades, `RESTRICT`, version 0), each caught;
+  migration restored.
+- Found on the way: the branch was first cut before #36 was merged; it was moved onto the new master before the docs
+  were written.
+- Still to do after merge: back up both local databases (verified), then `DatabaseMain migrate` to V8.
+- Docs: ARCHITECTURE.md ("User data (V8)", Migrations), PROGRESS.md.

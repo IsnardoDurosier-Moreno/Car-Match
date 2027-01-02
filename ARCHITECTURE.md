@@ -535,6 +535,12 @@ This was planned for Stage 7 and was brought forward to Stage 5 by the owner's d
   when the catalogue changed after the approval. `PublishAssessmentMain check` prints both sections and exits 1 only
   for problems (owner, 2026-12-30 and 2026-12-31).
 
+- **V8, user data (Stage 7), adds eight tables and changes none.** See "User data (V8)" below.
+  `UserDataUpgradeTest` migrates a V7 database holding the 44 fixtures and an assessment, and checks every table that
+  existed is unchanged row for row (count and an MD5 of every row) and the eight new ones are empty. From V8 on, a
+  database can hold data nothing else can recreate: back up before every migration (below), also of the demo if
+  anyone saved something there. `recreate-demo` drops the demo database, user rows included.
+
 **Backup and recovery.** Flyway Community has no undo migration. Before migrating a database that holds anything:
 
 1. Back up: `pg_dump -Fc -d <database> -f backups/<database>-<date>-before-v<N>.dump` (`backups/` is git-ignored).
@@ -549,6 +555,53 @@ A migration that fails rolls back on its own (one transaction) and leaves the da
 succeeded, drop the database and restore the backup (`createdb <database>`, `pg_restore -d <database> <dump>`); for
 `car_dealership` this is the only way, since it is never rebuilt. Anything written after the migration is lost, so
 recover before entering new data.
+
+### User data (V8)
+
+Stage 7 stores what people save: accounts, preference profiles and saved cars. Unlike the catalogue, none of it can
+be reloaded from a file, so the database refuses what it can (owner, 2027-01-01 and 2027-01-02).
+
+```
+users 1──* preference_profiles 1──* profile_vehicle_types        (body_style)
+  │                             1──* profile_drivetrains          (kind REQUIRED/PREFERRED, drivetrain)
+  │                             1──* profile_transmissions        (kind, transmission)
+  │                             1──* profile_secondary_use_cases  (use_case)
+  │                             1──* profile_importance           (criterion, rating 0-10)
+  └──* saved_vehicles *──1 configurations
+```
+
+- **`users`** keeps minimal personal data: a random `public_id` (UUID, the only id that leaves the database), the
+  email, a display name, the password's BCrypt hash and the creation time. The email is stored as typed and is unique
+  ignoring case (a unique index on `lower(email)`), with a basic format check (one `@`, a dot after it, no spaces, at
+  most 254 characters). The hash column accepts only the BCrypt format (`$2a$`, `$2b$` or `$2y$`, a two-digit cost,
+  53 characters of salt and hash), so a plain password can't be stored by mistake. Login itself is item 7.
+- **`preference_profiles`** is a saved request: one column per single value of `UserPreferences`, under the engine's
+  names (`budget_max`, `required_budget_min`, `preferred_min_mpg`, `primary_use_case`...), with the same defaults
+  (`min_passengers` 2, `condition` EITHER). A user can have several, each with a name unique for that user ignoring
+  case ("Daily driver", "Weekend project"). `version` starts at 1 for optimistic locking (item 4; the transactions
+  walkthrough, section 6). A trigger sets `updated_at` on every change, whoever makes it.
+- **Sets and ratings are child tables** (normalized, owner's decision): each value a row, and the primary key
+  refuses the same value twice. The required and preferred drivetrains share one table with a `kind` column, as do
+  the transmissions. No rows means no choice made, as a `null` set does in Java. `profile_importance` holds only the
+  ratings the user gave; a criterion without a row keeps its default (`ScoringWeights.DEFAULT_IMPORTANCE`).
+- **`saved_vehicles`** is one row per user and configuration, with the time it was saved. A configuration someone
+  has saved can't be deleted from the catalogue (`ON DELETE RESTRICT`; an index on `configuration_id` makes the
+  lookup cheap).
+- **Deleting a user deletes everything of theirs** (`ON DELETE CASCADE` from `users` to profiles, from profiles to
+  their child rows, and from `users` to saved vehicles): a hard delete, and the database guarantees nothing is left
+  behind. Item 6 runs it as one transaction.
+
+**Which rules live where.** The database holds every rule one row can show: the allowed values (the same lists as
+the Java enums), budgets above 0, a minimum at most its maximum, MPG and horsepower above 0, a horsepower range in
+order, ratings 0-10. Rules that compare rows stay in Java (`UserPreferences.build()`, decision 2026-12-27): not every
+importance rated 0, and the primary use case is not also a secondary one. `UserDataSchemaTest` shows both: each check
+refusing a bad value and accepting the edge values, every Java enum value accepted, and the rules across rows
+accepted by the database. It runs every test in one rolled-back transaction, with a savepoint before each statement
+expected to fail (transactions walkthrough, section 3).
+
+**Privileges.** V5's default privileges give the application role `carmatch_app` SELECT, INSERT, UPDATE and DELETE on
+every new table and the use of its id sequence; `UserDataSchemaTest` checks the app can do all of it, cascades
+included.
 
 ### Catalogue kinds (REAL, DEMO, TEST)
 
